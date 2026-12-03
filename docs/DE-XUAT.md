@@ -13,10 +13,10 @@
 | `Spa.Core` | .NET 8, SQLite (Microsoft.Data.Sqlite), logic thuần + Service, có unit test | `KhoLanh.Core` |
 | `Spa.App` (PC) | Avalonia, giao diện viết bằng code, theme sáng/tối, menu ngang 2 tầng, phân quyền theo module | `KhoLanh.App` |
 | `Spa.Server` | Máy chủ không giao diện (Linux/Windows service), kênh mã hóa AES-GCM, LAN + đường hầm Cloudflare | `KhoLanh.Server` |
-| `Spa.Mobile` | Capacitor (web + APK/IPA), nhận lịch, xác nhận, ghi dịch vụ | `kholanh-csharp-mobile` |
+| `Spa.Web` (điện thoại) | **Ứng dụng web PWA** do `Spa.Server` phục vụ: mở bằng trình duyệt, không cần cài; có thể «Thêm vào màn hình chính». Android + iOS đều dùng được | thay cho `kholanh-csharp-mobile` (Capacitor) |
 | Tự cập nhật | GitHub Actions đóng gói 1 file `.exe`, app tự cập nhật | `build.yml`, `AppUpdater` |
 
-**Kết nối PC ↔ điện thoại:** PC (hoặc Server) giữ SQLite chính; điện thoại gọi API mã hóa qua LAN/Internet. Đề xuất **điện thoại nối trực tiếp Spa.Server** (thay vì Google Sheet trung gian như repo mẫu) để lịch hẹn cập nhật gần thời gian thực; có **sổ chờ offline** khi mất mạng, nối lại tự gộp (như repo mẫu). Thông báo đẩy (FCM/APNs) khi có lịch mới.
+**Kết nối PC ↔ điện thoại (đã chốt: ưu tiên Internet):** `Spa.Server` chạy trên VPS/Google Cloud (hoặc máy tại spa + đường hầm Cloudflare), có HTTPS và tên miền riêng; PC và điện thoại cùng gọi API này, đăng nhập bằng tài khoản + phiên/token. Trong LAN vẫn dùng được. PWA có **sổ chờ offline** (IndexedDB) – mất mạng vẫn ghi, có mạng tự gộp. Thông báo đẩy dùng Web Push (Android ổn; iOS cần «Thêm vào màn hình chính», iOS 16.4+).
 
 ## 3. Module & dữ liệu
 ### 3.1 Danh mục (backend)
@@ -38,12 +38,20 @@
   | Kim cương | 30tr | 15% | 8% | 5% | Phòng VIP + quà |
 
   Tự nâng/hạ hạng, đổi điểm lấy dịch vụ/voucher, POS tự áp ưu đãi theo cấp, điện thoại KTV thấy cấp của khách. (Các con số là mẫu, chỉnh được ở backend.)
-- **Nhắc sinh nhật khách**: bảng "Sinh nhật" (hôm nay / 7 ngày tới / tháng này); nhắc lễ tân 7 ngày trước và đúng ngày (PC + đẩy điện thoại); tự gửi Zalo/SMS chúc mừng kèm voucher theo cấp thẻ (hạn 30 ngày); điện thoại KTV hiện huy hiệu "Hôm nay sinh nhật" ở hồ sơ khách để chúc trực tiếp. Có thể bật/tắt từng kênh, tránh gửi trùng trong năm.
-- **Đặt lịch**: lịch theo ngày/tuần, theo nhân viên & phòng, chống trùng giờ, nhiều dịch vụ trong 1 lịch, nguồn đặt (gọi, Zalo, web, tại quầy), nhắc lịch qua Zalo/SMS.
+- **Nhắc sinh nhật khách**: bảng "Sinh nhật" (hôm nay / 7 ngày tới / tháng này); nhắc lễ tân 7 ngày trước và đúng ngày (PC + đẩy điện thoại); **không gửi tự động** – app hiện danh sách «cần liên hệ» kèm nút **Gọi / Mở Zalo / Sao chép lời chúc mẫu** để nhân viên chủ động liên hệ, bấm «Đã liên hệ» để ghi nhận; voucher theo cấp thẻ (hạn 30 ngày) tạo sẵn; điện thoại KTV hiện huy hiệu "Hôm nay sinh nhật" ở hồ sơ khách để chúc trực tiếp. Ghi lịch sử đã liên hệ, tránh nhắc trùng.
+- **Đặt lịch**: lịch theo ngày/tuần, theo nhân viên & phòng, chống trùng giờ, nhiều dịch vụ trong 1 lịch, nguồn đặt (gọi, Zalo, web, tại quầy), nhắc lịch **trong app** (không gửi Zalo/SMS tự động).
 - **Luồng trạng thái lịch**: `Mới → Đã giao KTV → KTV xác nhận / từ chối → Khách đến → Đang làm → Hoàn tất → Thanh toán` (+ Hủy / Không đến).
 - **Đơn hàng / POS**: bán dịch vụ + sản phẩm cùng hóa đơn, ghi **nhân viên tư vấn bán** từng dòng, giảm giá, voucher, trừ thẻ/liệu trình, thanh toán tiền mặt/CK/thẻ/QR, in phiếu.
 - **Kho**: nhập – xuất – kiểm kê, tự trừ tồn theo định mức dịch vụ, cảnh báo hết/hết hạn.
-- **Hoa hồng & lương**: tính theo dịch vụ thực hiện + sản phẩm bán + tip; chốt kỳ, xuất Excel.
+- **Hoa hồng & lương** – nhiều kiểu tính, gán theo từng dịch vụ / sản phẩm / nhân viên:
+  1. **% trên giá** (vd 12% giá dịch vụ);
+  2. **Số tiền cố định / lượt** (vd 50.000đ mỗi tour massage);
+  3. **Theo bậc doanh số** (vd <10tr: 8%, 10–20tr: 10%, >20tr: 12%);
+  4. **Theo tour / số buổi** (vd 100.000đ/tour, hoặc thưởng khi đủ 30 tour/tháng);
+  5. **% trên lợi nhuận** (giá bán trừ giá vốn định mức);
+  6. **Chia nhiều người** (2 KTV cùng làm theo tỷ lệ; người tư vấn + người làm);
+  7. **Thưởng** (tip, bán thẻ/liệu trình, giới thiệu khách) và **trừ** (khách hoàn tiền, làm lại).
+  Có bảng quy tắc, ưu tiên: quy tắc riêng nhân viên > riêng dịch vụ > mặc định; chốt kỳ, xuất Excel.
 - **Chấm công / ca làm**, nghỉ phép.
 - **Báo cáo**: doanh thu theo ngày/dịch vụ/nhân viên, công suất phòng, khách mới–quay lại, tồn kho, lãi gộp.
 
@@ -83,11 +91,11 @@
 | 2 | Đặt lịch, trạng thái, POS/đơn hàng, thanh toán |
 | 3 | `Spa.Server` + app điện thoại: nhận lịch, xác nhận, ghi dịch vụ, thông báo đẩy |
 | 4 | Kho, hoa hồng/lương, báo cáo, liệu trình & thẻ |
-| 5 | Nhắc lịch Zalo/SMS, đánh giá, đa chi nhánh, hóa đơn điện tử |
+| 5 | Đánh giá, đa chi nhánh, hóa đơn điện tử (Zalo/SMS tự động chỉ làm khi bạn yêu cầu sau này) |
 
-## 8. Câu hỏi cần bạn chốt
-1. Một cơ sở hay nhiều chi nhánh?
-2. Điện thoại nối qua LAN spa hay cần dùng ngoài Internet (cần Server/Cloudflare)?
-3. Có cần nhắc lịch Zalo/SMS (có phí) không?
-4. Cách tính hoa hồng hiện tại (theo %, theo bậc, theo tour)?
-5. Android, iOS, hay cả hai?
+## 8. Quyết định đã chốt
+1. **Cơ sở**: trước mắt 1 cơ sở; mọi bảng có sẵn cột `branch_id` + bảng `branches` (1 dòng mặc định), phân quyền theo chi nhánh → sau này thêm chi nhánh không phải đổi cấu trúc.
+2. **Mạng**: ưu tiên Internet (server có HTTPS), LAN vẫn dùng được.
+3. **Nhắc lịch/sinh nhật**: nhắc trong app (PC + Web Push), nhân viên chủ động liên hệ khách; không gửi Zalo/SMS tự động.
+4. **Hoa hồng**: nhiều kiểu tính (xem mục 3.2).
+5. **Điện thoại**: ứng dụng web PWA, không cần cài, không cần lên App Store / CH Play.
