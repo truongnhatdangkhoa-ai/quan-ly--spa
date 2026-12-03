@@ -62,7 +62,7 @@ function render() {
 }
 function tabs() {
   if (!isDesk()) return [['lich', '📅', 'Lịch'], ['hh', '💰', 'Hoa hồng'], ['tui', '⚙', 'Tôi']];
-  return [['tq', '🏠', 'Tổng quan'], ['lich', '📅', 'Lịch'], ['sn', '🎂', 'Sinh nhật'], ...(isBoss() ? [['hh', '💰', 'Hoa hồng']] : []), ['tui', '⚙', 'Tôi']];
+  return [['tq', '🏠', 'Tổng quan'], ['lich', '📅', 'Lịch'], ['kh', '👥', 'Khách'], ...(isBoss() ? [['bc', '📊', 'Báo cáo'], ['qt', '🛠', 'Quản lý']] : []), ['tui', '⚙', 'Tôi']];
 }
 function renderNav() {
   const n = $('#nav'); if (!n) return;
@@ -86,7 +86,11 @@ const VIEWS = {
       ${d.lowStock.length ? `<h2>Sắp hết hàng</h2><div class="card">${d.lowStock.map(p => `${esc(p.name)} <span class="pill warn">còn ${p.stock}</span>`).join('<br>')}</div>` : ''}
       ${d.expiring.length ? `<h2>Sắp hết hạn (30 ngày)</h2><div class="card">${d.expiring.map(p => `${esc(p.name)} — ${esc(p.expiry.slice(0, 10))} (${p.qty})`).join('<br>')}</div>` : ''}`;
   },
-  async sn() {
+  async sn() { return birthdays(); },
+  async kh() { return khach(); },
+  async bc() { return baocao(); },
+  async qt() { return quanly(); },
+  async _sn() {
     const l = await api('/api/birthdays?days=14');
     return `<h2>🎂 Sinh nhật 14 ngày tới</h2>` + (l.map(b => `<div class="card"><div class="row"><b>${esc(b.name)}</b><span class="pill ${b.contacted ? 'ok' : b.daysLeft === 0 ? 'warn' : 'info'}">${b.contacted ? 'Đã liên hệ' : b.daysLeft === 0 ? 'Hôm nay' : 'Còn ' + b.daysLeft + ' ngày'}</span></div>
       <div class="mut">${esc(b.phone || 'Chưa có SĐT')} ${b.tier ? '· ' + esc(b.tier) : ''}</div>
@@ -100,7 +104,7 @@ const VIEWS = {
   },
   async tui() {
     return `<div class="card"><b>${esc(S.me.name)}</b><div class="mut">Tài khoản đang đăng nhập</div></div>
-      ${'Notification' in window ? `<div class="card"><div class="row"><span>Thông báo lịch mới (khi mở app)</span><button class="b" data-act="notif">${Notification.permission === 'granted' ? 'Đã bật' : 'Bật'}</button></div></div>` : ''}
+      <div class="card"><div class="row"><span>Thông báo đẩy (nhận cả khi đóng app)</span><button class="b" data-act="push">${S.pushOn ? 'Đã bật' : 'Bật'}</button></div><div class="mut" id="pushhint">${/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone ? 'iPhone: bấm Chia sẻ → «Thêm vào MH chính», mở app từ màn hình chính rồi bật.' : ''}</div></div>
       <button class="b d" style="width:100%" data-act="logout">Đăng xuất</button>`;
   },
 };
@@ -171,19 +175,21 @@ async function addRow() {
   d.querySelector('[data-f=svc]').onchange = load; await load();
 }
 async function payModal(apptId) {
-  const [o, prods, staff] = await Promise.all([api(`/api/appointments/${apptId}/order`, 'POST', {}), api('/api/products'), api('/api/staff')]);
-  window._pay = { oid: o.id, prods, staff };
+  const [o, prods, staff, pk] = await Promise.all([api(`/api/appointments/${apptId}/order`, 'POST', {}), api('/api/products'), api('/api/staff'), api('/api/packages')]);
+  window._pay = { oid: o.id, prods, staff, pk, cpk: [] };
+  if (o.customerId) window._pay.cpk = await api(`/api/customers/${o.customerId}/packages`);
   drawPay(o);
 }
 function drawPay(o) {
   closeModal(); const { prods, staff } = window._pay;
   const done = o.status === 'Paid';
   modal(`<div class="row"><h2 style="margin:0">Đơn #${o.id}</h2><button class="b" data-act="close">✕</button></div>
-    ${o.lines.map(l => `<div class="row" style="padding:4px 0"><span>${esc(l.name)}${l.qty !== 1 ? ' ×' + l.qty : ''}</span><span>${money(done ? l.amount : l.qty * l.unitPrice)}</span></div>`).join('')}
-    <hr><div class="row"><b>Tổng${done ? '' : ' (chưa trừ ưu đãi thẻ)'}</b><b>${money(done ? o.total : o.lines.reduce((s, l) => s + l.qty * l.unitPrice, 0))}</b></div>
+    ${o.lines.map(l => { const use = l.packageUseId; const usable = !done && !use && l.kind === 'Service' ? (window._pay.cpk || []).filter(x => x.usable && x.serviceId === l.refId) : []; return `<div style="padding:4px 0"><div class="row"><span>${esc(l.name)}${l.qty !== 1 ? ' ×' + l.qty : ''}${use ? ' <span class="pill ok">dùng gói</span>' : ''}</span><span>${money(use ? 0 : done ? l.amount : l.qty * l.unitPrice)}</span></div>${usable.map(x => `<button class="b" data-act="usepkg" data-line="${l.id}" data-cp="${x.id}">Dùng «${esc(x.name)}» (còn ${x.remaining})</button>`).join('')}</div>`; }).join('')}
+    <hr><div class="row"><b>Tổng${done ? '' : ' (chưa trừ ưu đãi thẻ)'}</b><b>${money(done ? o.total : o.lines.reduce((s, l) => s + (l.packageUseId ? 0 : l.qty * l.unitPrice), 0))}</b></div>
     ${done ? '<p><span class="pill ok">Đã thanh toán</span></p>' : `
     <h2>Bán thêm sản phẩm</h2><div class="row"><select id="pp" style="margin:0">${opts(prods, x => x.id, x => `${x.name} — ${money(x.price)} (còn ${x.stock})`)}</select><input id="pq" type="number" min="1" value="1" style="margin:0;width:70px"></div>
     <label>Người bán</label><select id="ps"><option value="">— Không —</option>${opts(staff)}</select><button class="b" data-act="addprod">+ Thêm</button>
+    ${o.customerId && window._pay.pk.length ? `<h2>Bán liệu trình / thẻ</h2><div class="row"><select id="pkid" style="margin:0">${opts(window._pay.pk, x => x.id, x => `${x.name} — ${money(x.price)}`)}</select><button class="b" data-act="sellpkg">+ Thêm</button></div>` : ''}
     <h2>Thanh toán</h2><select id="pm"><option value="TienMat">Tiền mặt</option><option value="ChuyenKhoan">Chuyển khoản</option><option value="QR">QR</option><option value="The">Thẻ</option></select>
     <label>Tip (nếu có)</label><div class="row"><input id="tip" type="number" min="0" value="0" style="margin:0"><select id="tips" style="margin:0"><option value="">Cho ai</option>${opts(staff)}</select></div>
     <button class="b p" style="width:100%;margin-top:10px" data-act="dopay">Thanh toán</button>`}`);
@@ -208,7 +214,6 @@ const A = {
   async st(el) { if (['Huy', 'KhongDen'].includes(el.dataset.to) && !confirm('Chắc chắn?')) return; await api(`/api/appointments/${el.dataset.id}/status`, 'POST', { to: el.dataset.to }); await after('Đã cập nhật'); },
   async cust(el, e) { e.preventDefault(); await custModal(el.dataset.id); },
   close() { closeModal(); refresh(); },
-  async notif() { await Notification.requestPermission(); refresh(); },
   async zalo(el) { const t = `Chúc mừng sinh nhật ${el.dataset.n}! Spa kính chúc chị luôn xinh đẹp, khỏe mạnh. Mời chị ghé spa nhận quà sinh nhật ạ 🌸`; try { await navigator.clipboard.writeText(t); toast('Đã sao chép lời chúc — dán vào Zalo'); } catch { prompt('Sao chép lời chúc:', t); } window.open('https://zalo.me/' + el.dataset.p.replace(/\D/g, ''), '_blank'); },
   async bdone(el) { await api(`/api/birthdays/${el.dataset.id}/contacted`, 'POST', {}); await after('Đã ghi nhận'); },
   async newappt() { await newApptModal(); },
@@ -229,6 +234,9 @@ const A = {
   async doreassign(el) { await api(`/api/items/${el.dataset.id}/reassign`, 'POST', { staffId: +$('#rs').value }); closeModal(); await after('Đã đổi KTV'); },
   async pay(el) { await payModal(el.dataset.id); },
   async sell(el) { await sellModal(el.dataset.id); },
+  async usepkg(el) { await api(`/api/order-lines/${el.dataset.line}/use-package`, 'POST', { customerPackageId: +el.dataset.cp }); drawPay(await api('/api/orders/' + window._pay.oid)); toast('Đã áp dụng gói'); },
+  async sellpkg() { const o = await api(`/api/orders/${window._pay.oid}/packages`, 'POST', { packageId: +$('#pkid').value, sellerId: $('#ps')?.value ? +$('#ps').value : null }); drawPay(o); },
+  async push() { await enablePush(); refresh(); },
   async addprod() {
     const body = { productId: +$('#pp').value, qty: +$('#pq').value || 1, sellerId: $('#ps')?.value ? +$('#ps').value : null };
     const o = await api(`/api/orders/${window._pay.oid}/products`, 'POST', body);
@@ -251,3 +259,158 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', e => { if (e.target.id === 'dt') { S.date = e.target.value || S.date; refresh(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'p') A.login(); });
 boot();
+
+// ===== thông báo đẩy =====
+const b64u = b => Uint8Array.from(atob(b.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(b.length / 4) * 4, '=')), c => c.charCodeAt(0));
+async function enablePush() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error('Trình duyệt này không hỗ trợ thông báo đẩy (iPhone cần thêm app vào màn hình chính, iOS 16.4+)');
+  if (await Notification.requestPermission() !== 'granted') throw new Error('Bạn chưa cho phép thông báo');
+  const reg = await navigator.serviceWorker.ready, key = await api('/api/push/key');
+  const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(key.key) });
+  await api('/api/push/subscribe', 'POST', sub.toJSON()); S.pushOn = true; toast('Đã bật thông báo đẩy');
+}
+
+// ===== form chung =====
+function form(title, fields, onSave, extra = '') {
+  window._form = { fields, onSave };
+  const inp = f => {
+    const v = f.v ?? '', id = 'f_' + f.k;
+    if (f.t === 'select') return `<select id="${id}">${f.opts.map(([a, b]) => `<option value="${esc(a)}"${String(a) === String(v) ? ' selected' : ''}>${esc(b)}</option>`).join('')}</select>`;
+    if (f.t === 'check') return `<input id="${id}" type="checkbox" style="width:auto"${v ? ' checked' : ''}>`;
+    if (f.t === 'multi') return `<div id="${id}">${f.opts.map(([a, b]) => `<label style="display:block;color:var(--ink)"><input type="checkbox" style="width:auto" value="${esc(a)}"${(v || []).includes(a) ? ' checked' : ''}> ${esc(b)}</label>`).join('')}</div>`;
+    return `<input id="${id}" type="${f.t || 'text'}" value="${esc(v)}"${f.t === 'number' ? ' step="any"' : ''}${f.t === 'password' ? ' autocomplete="new-password"' : ''}>`;
+  };
+  modal(`<div class="row"><h2 style="margin:0">${esc(title)}</h2><button class="b" data-act="close">✕</button></div>${fields.map(f => `<label>${esc(f.l)}</label>${inp(f)}`).join('')}${extra}<button class="b p" style="width:100%" data-act="formsave">Lưu</button>`);
+}
+function formVals() {
+  const o = {};
+  for (const f of window._form.fields) {
+    const el = $('#f_' + f.k);
+    o[f.k] = f.t === 'check' ? el.checked : f.t === 'multi' ? [...el.querySelectorAll('input:checked')].map(x => +x.value) : f.t === 'number' ? (el.value === '' ? 0 : +el.value) : f.t === 'select' ? el.value : el.value;
+  }
+  return o;
+}
+A.formsave = async () => { const v = formVals(); await window._form.onSave(v); closeModal(); await refresh(); };
+A.close = () => { closeModal(); refresh(); };
+
+// ===== Khách =====
+async function birthdays() {
+  const l = await api('/api/birthdays?days=14');
+  return l.map(b => `<div class="card"><div class="row"><b>${esc(b.name)}</b><span class="pill ${b.contacted ? 'ok' : b.daysLeft === 0 ? 'warn' : 'info'}">${b.contacted ? 'Đã liên hệ' : b.daysLeft === 0 ? 'Hôm nay' : 'Còn ' + b.daysLeft + ' ngày'}</span></div>
+    <div class="mut">${esc(b.phone || 'Chưa có SĐT')} ${b.tier ? '· ' + esc(b.tier) : ''}</div>
+    <div class="acts">${b.phone ? `<a class="b" href="tel:${esc(b.phone)}">📞 Gọi</a><button class="b" data-act="zalo" data-p="${esc(b.phone)}" data-n="${esc(b.name)}">💬 Zalo</button>` : ''}${b.contacted ? '' : `<button class="b p" data-act="bdone" data-id="${b.id}">✔ Đã liên hệ</button>`}</div></div>`).join('') || '<div class="card mut">Không có sinh nhật trong 14 ngày tới</div>';
+}
+async function khach() {
+  return `<div class="row"><input id="kq" placeholder="Tìm khách theo tên / SĐT / số thẻ" style="margin:0"><button class="b" data-act="ksearch">Tìm</button></div><div class="acts"><button class="b p" data-act="knew">+ Khách mới</button></div><div id="kres" style="margin-top:8px"></div><h2>🎂 Sinh nhật 14 ngày tới</h2>${await birthdays()}`;
+}
+async function profileModal(id) {
+  const c = await api(`/api/customers/${id}/profile`);
+  modal(`<div class="row"><h2 style="margin:0">${esc(c.name)}</h2><button class="b" data-act="close">✕</button></div>
+    <p>${c.cardNo ? `<span class="pill warn">🏅 ${esc(c.tier)} · ${c.points} điểm · ${esc(c.cardNo)}</span>` : '<span class="pill info">Chưa có thẻ thành viên</span>'}</p>
+    <p class="mut">SĐT: ${esc(c.phone || '—')} · Sinh nhật: ${c.birthday ? esc(c.birthday.slice(0, 10)) : '—'}<br>Chi tiêu 12 tháng: ${money(c.spend12m)}${c.nextTier ? ' · lên hạng tiếp: ' + esc(c.nextTier) : ''}</p>
+    ${c.allergy ? `<p><span class="pill bad">⚠ Dị ứng: ${esc(c.allergy)}</span></p>` : ''}<p class="mut">Da: ${esc(c.skinNote || '—')}<br>Ghi chú: ${esc(c.note || '—')}</p>
+    <h2>Liệu trình / thẻ trả trước</h2>${c.packages.map(p => `<div class="card"><div class="row"><b>${esc(p.name)}</b><span class="pill ${p.usable ? 'ok' : 'bad'}">${p.usable ? 'còn ' + p.remaining + ' buổi' : p.remaining <= 0 ? 'hết buổi' : 'hết hạn'}</span></div><div class="mut">Hạn ${esc(p.expiresAt.slice(0, 10))}</div></div>`).join('') || '<div class="mut">Chưa có</div>'}
+    <div class="acts">${c.cardNo ? '' : `<button class="b p" data-act="issuecard" data-id="${c.id}">Phát hành thẻ thành viên</button>`}<button class="b" data-act="sellfor" data-id="${c.id}">+ Bán liệu trình</button></div>`);
+}
+Object.assign(A, {
+  async ksearch() { const l = await api('/api/customers?q=' + encodeURIComponent($('#kq').value)); $('#kres').innerHTML = l.map(c => `<div class="card"><a href="#" data-act="prof" data-id="${c.id}"><b>${esc(c.name)}</b></a> <span class="mut">${esc(c.phone)}</span> ${c.tierName ? `<span class="pill warn">${esc(c.tierName)}</span>` : ''}</div>`).join('') || '<div class="mut">Không thấy</div>'; },
+  async prof(el, e) { e.preventDefault(); await profileModal(el.dataset.id); },
+  knew() { form('Khách mới', [{ k: 'name', l: 'Họ tên' }, { k: 'phone', l: 'SĐT', t: 'tel' }, { k: 'birthday', l: 'Ngày sinh', t: 'date' }, { k: 'allergy', l: 'Dị ứng' }, { k: 'skinNote', l: 'Tình trạng da' }], async v => { await api('/api/customers', 'POST', { ...v, birthday: v.birthday || null }); toast('Đã thêm khách'); }); },
+  async issuecard(el) { const r = await api(`/api/customers/${el.dataset.id}/card`, 'POST', {}); toast('Đã phát hành thẻ ' + r.cardNo); closeModal(); await profileModal(el.dataset.id); },
+  async sellfor(el) { const o = await api('/api/orders', 'POST', { customerId: +el.dataset.id }); const [prods, staff, pk] = await Promise.all([api('/api/products'), api('/api/staff'), api('/api/packages')]); window._pay = { oid: o.id, prods, staff, pk, cpk: [] }; drawPay(o); },
+});
+
+// ===== Báo cáo =====
+async function baocao() {
+  const to = S.rto || ymd(new Date()), from = S.rfrom || ymd(new Date(Date.now() - 29 * 864e5));
+  const r = await api(`/api/reports?from=${from}&to=${to}`), sm = r.summary, com = await api('/api/commission?period=' + to.slice(0, 7));
+  const max = Math.max(1, ...r.daily.map(d => d.amount)), bw = 100 / r.daily.length;
+  const chart = `<svg viewBox="0 0 100 40" preserveAspectRatio="none" style="width:100%;height:120px;background:#fff;border:1px solid var(--ln);border-radius:12px">${r.daily.map((d, i) => `<rect x="${i * bw + bw * .1}" y="${40 - d.amount / max * 36}" width="${bw * .8}" height="${d.amount / max * 36}" fill="#b0457a"><title>${esc(d.name)}: ${money(d.amount)}</title></rect>`).join('')}</svg>`;
+  const tbl = (t, rows) => `<h2>${t}</h2><div class="card">${rows.map(x => `<div class="row"><span>${esc(x.name)} <span class="mut">×${x.count}</span></span><b>${money(x.amount)}</b></div>`).join('') || '<span class="mut">Chưa có</span>'}</div>`;
+  return `<div class="row"><input type="date" id="rf" value="${from}" style="margin:0"><input type="date" id="rt" value="${to}" style="margin:0"><button class="b" data-act="rrange">Xem</button></div>
+   <div class="stats" style="margin-top:10px"><div class="card"><b>${money(sm.revenue)}</b><span class="mut">Doanh thu (${sm.orders} đơn, TB ${money(sm.avgOrder)})</span></div><div class="card"><b>${money(sm.profit)}</b><span class="mut">Lãi tạm tính (trừ giá vốn SP ${money(sm.productCost)} & hoa hồng ${money(sm.commission)})</span></div>
+   <div class="card"><b>${sm.done}/${sm.appointments}</b><span class="mut">Lịch hoàn tất · hủy ${sm.cancelled} · không đến ${sm.noShow}</span></div><div class="card"><b>${sm.newCustomers}</b><span class="mut">Khách mới · quay lại ${sm.returningCustomers}</span></div></div>
+   <h2>Doanh thu theo ngày</h2>${chart}${tbl('Theo dịch vụ', r.byService)}${tbl('Theo sản phẩm', r.byProduct)}${tbl('Theo nhân viên (DV làm + SP bán)', r.byStaff)}${tbl('Khách chi tiêu nhiều', r.topCustomers)}
+   <h2>Hoa hồng tháng ${to.slice(0, 7)}</h2>${com.map(x => `<div class="card"><div class="row"><b>${esc(x.staffName)}</b><b>${money(x.total)}</b></div><div class="mut">DV ${money(x.worker)} · Bán ${money(x.seller)} · Thưởng ${money(x.bonus)} · Tip ${money(x.tip)}</div></div>`).join('') || '<div class="card mut">Chưa có</div>'}`;
+}
+A.rrange = () => { S.rfrom = $('#rf').value; S.rto = $('#rt').value; refresh(); };
+
+// ===== Quản lý danh mục =====
+const SUBS = [['dv', 'Dịch vụ'], ['sp', 'Sản phẩm'], ['nv', 'Nhân viên'], ['hhq', 'Hoa hồng'], ['gt', 'Gói'], ['tv', 'Thẻ TV'], ['ht', 'Hệ thống']];
+async function quanly() {
+  S.sub = S.sub || 'dv';
+  const bar = `<div class="acts" style="margin-bottom:10px">${SUBS.map(([k, t]) => `<button class="b${S.sub === k ? ' p' : ''}" data-act="sub" data-k="${k}">${t}</button>`).join('')}</div>`;
+  return bar + await ADM[S.sub]();
+}
+A.sub = el => { S.sub = el.dataset.k; refresh(); };
+const lvl = { Default: 'Mặc định', Item: 'Theo dịch vụ/SP', Staff: 'Theo nhân viên' }, kindName = { Percent: '% trên giá', Fixed: 'Cố định / đơn vị', ProfitPercent: '% trên lợi nhuận', Tiered: 'Theo bậc doanh số', TourBonus: 'Thưởng đủ tour' };
+const ADM = {
+  async dv() {
+    const [l, prods] = await Promise.all([api('/api/admin/services'), api('/api/admin/products')]); window._svc = l; window._prods = prods;
+    return `<button class="b p" style="width:100%;margin-bottom:8px" data-act="svcform" data-id="0">+ Thêm dịch vụ</button>` + l.map(x => `<div class="card"><div class="row"><b>${esc(x.name)}${x.active ? '' : ' (ngừng)'}</b><button class="b" data-act="svcform" data-id="${x.id}">Sửa</button></div><div class="mut">${money(x.price)} · ${x.minutes}' + dọn ${x.bufferMinutes}' · định mức: ${x.recipe.map(r => esc(prods.find(p => p.id === r.productId)?.name || r.productId) + ' ' + r.qty).join(', ') || '—'}</div></div>`).join('');
+  },
+  async sp() {
+    const l = await api('/api/admin/products'); window._prods = l;
+    return `<button class="b p" style="width:100%;margin-bottom:8px" data-act="prodform" data-id="0">+ Thêm sản phẩm</button>` + l.map(x => `<div class="card"><div class="row"><b>${esc(x.name)}</b><span class="pill ${x.stock <= x.minStock ? 'warn' : 'ok'}">tồn ${x.stock} ${esc(x.unit)}</span></div><div class="mut">${esc(x.code)} · ${x.kind === 'BanLe' ? 'Bán lẻ ' + money(x.price) : 'Vật tư'} · vốn ${money(x.cost)}</div><div class="acts"><button class="b" data-act="prodform" data-id="${x.id}">Sửa</button><button class="b" data-act="recv" data-id="${x.id}">+ Nhập kho</button></div></div>`).join('');
+  },
+  async nv() {
+    const [l, sv] = await Promise.all([api('/api/admin/staff'), api('/api/admin/services')]); window._staff = l; window._svc = sv;
+    return `<button class="b p" style="width:100%;margin-bottom:8px" data-act="staffform" data-id="0">+ Thêm nhân viên</button>` + l.map(x => `<div class="card"><div class="row"><b>${esc(x.name)}${x.active ? '' : ' (nghỉ)'}</b><button class="b" data-act="staffform" data-id="${x.id}">Sửa</button></div><div class="mut">${esc(x.role)} · ${esc(x.phone)} · tài khoản: ${esc(x.username || 'chưa có')}<br>Làm được: ${x.serviceIds.map(i => esc(sv.find(s => s.id === i)?.name || i)).join(', ') || '—'}</div></div>`).join('');
+  },
+  async hhq() {
+    const [l, st, sv, pr] = await Promise.all([api('/api/admin/rules'), api('/api/admin/staff'), api('/api/admin/services'), api('/api/admin/products')]); window._ref = { st, sv, pr };
+    const name = r => r.scope === 'Staff' ? 'NV ' + (st.find(x => x.id === r.scopeId)?.name || r.scopeId) : r.scope === 'Item' ? (r.lineKind === 'Product' ? 'SP ' : 'DV ') + ((r.lineKind === 'Product' ? pr : sv).find(x => x.id === r.scopeId)?.name || r.scopeId) : 'Mặc định';
+    return `<button class="b p" style="width:100%;margin-bottom:8px" data-act="ruleform">+ Thêm quy tắc</button><p class="mut">Ưu tiên: quy tắc riêng nhân viên › riêng dịch vụ/SP › mặc định. «Thưởng đủ tour» cộng thêm.</p>` +
+      l.map(r => `<div class="card"><div class="row"><b>${esc(kindName[r.kind])}</b><span class="pill ${r.active ? 'ok' : 'bad'}">${r.active ? 'đang dùng' : 'tắt'}</span></div><div class="mut">${esc(name(r))} · ${r.lineKind === 'Service' ? 'Dịch vụ' : r.lineKind === 'Product' ? 'Sản phẩm' : 'Gói'} · ${r.role === 'Worker' ? 'người làm' : 'người bán'}<br>${esc(r.params)}</div><div class="acts"><button class="b" data-act="ruletoggle" data-id="${r.id}" data-a="${r.active ? 0 : 1}">${r.active ? 'Tắt' : 'Bật'}</button></div></div>`).join('');
+  },
+  async gt() {
+    const [l, sv] = await Promise.all([api('/api/admin/packages'), api('/api/admin/services')]); window._svc = sv;
+    return `<button class="b p" style="width:100%;margin-bottom:8px" data-act="pkgform">+ Thêm gói</button>` + l.map(p => `<div class="card"><div class="row"><b>${esc(p.name)}</b><span class="pill ${p.active ? 'ok' : 'bad'}">${p.active ? 'đang bán' : 'ngừng'}</span></div><div class="mut">${esc(p.serviceName)} × ${p.sessions} buổi · ${money(p.price)} · hạn ${p.validDays} ngày</div><div class="acts"><button class="b" data-act="pkgtoggle" data-id="${p.id}" data-a="${p.active ? 0 : 1}">${p.active ? 'Ngừng bán' : 'Bán lại'}</button></div></div>`).join('');
+  },
+  async tv() {
+    const l = await api('/api/admin/tiers'); window._tiers = l;
+    return l.map(t => `<div class="card" style="border-left:5px solid ${esc(t.color)}"><div class="row"><b>${esc(t.name)}</b><button class="b" data-act="tierform" data-id="${t.id}">Sửa</button></div><div class="mut">Từ ${money(t.minSpend)} (12 tháng) · giảm DV ${t.serviceDiscountPct}% · SP ${t.productDiscountPct}% · tích điểm ${t.pointRatePct}%<br>${esc(t.perks)}</div></div>`).join('');
+  },
+  async ht() {
+    const [au, rooms] = await Promise.all([api('/api/admin/audit'), api('/api/rooms')]);
+    return `<div class="card"><b>Phòng:</b> ${rooms.map(r => esc(r.name)).join(', ') || '—'}<div class="acts"><button class="b" data-act="roomform">+ Thêm phòng</button></div></div>
+      <div class="card"><b>Sao lưu</b><div class="mut">Tự động mỗi đêm, giữ 14 bản gần nhất.</div><div class="acts"><button class="b" data-act="backup">Sao lưu ngay</button></div></div>
+      <h2>Nhật ký thao tác</h2>${au.map(a => `<div class="mut">${esc(a.at.slice(5, 16).replace('T', ' '))} · ${esc(a.staff)} · ${esc(a.action)} ${esc(a.detail)}</div>`).join('')}`;
+  },
+};
+Object.assign(A, {
+  svcform(el) {
+    const x = window._svc.find(s => s.id === +el.dataset.id) || { name: '', price: 0, minutes: 60, bufferMinutes: 10, active: true, recipe: [] }, mats = window._prods.filter(p => p.kind === 'TieuHao');
+    form(x.id ? 'Sửa dịch vụ' : 'Thêm dịch vụ', [{ k: 'name', l: 'Tên', v: x.name }, { k: 'price', l: 'Giá', t: 'number', v: x.price }, { k: 'minutes', l: 'Thời lượng (phút)', t: 'number', v: x.minutes }, { k: 'buffer', l: 'Dọn phòng sau (phút)', t: 'number', v: x.bufferMinutes }, { k: 'active', l: 'Đang cung cấp', t: 'check', v: x.active },
+      ...mats.map(m => ({ k: 'm' + m.id, l: `Định mức: ${m.name} (${m.unit})`, t: 'number', v: x.recipe.find(r => r.productId === m.id)?.qty || 0 }))],
+      async v => { await api('/api/admin/services', 'POST', { id: x.id || null, name: v.name, price: v.price, minutes: v.minutes, bufferMinutes: v.buffer, active: v.active, recipe: mats.filter(m => v['m' + m.id] > 0).map(m => ({ productId: m.id, qty: v['m' + m.id] })) }); toast('Đã lưu'); });
+  },
+  prodform(el) {
+    const x = window._prods.find(p => p.id === +el.dataset.id) || { code: '', name: '', kind: 'BanLe', price: 0, cost: 0, unit: 'cái', minStock: 0, active: true };
+    form(x.id ? 'Sửa sản phẩm' : 'Thêm sản phẩm', [...(x.id ? [] : [{ k: 'code', l: 'Mã' }, { k: 'kind', l: 'Loại', t: 'select', opts: [['BanLe', 'Bán lẻ'], ['TieuHao', 'Vật tư tiêu hao']] }, { k: 'unit', l: 'Đơn vị', v: 'cái' }]), { k: 'name', l: 'Tên', v: x.name }, { k: 'price', l: 'Giá bán', t: 'number', v: x.price }, { k: 'cost', l: 'Giá vốn', t: 'number', v: x.cost }, { k: 'minStock', l: 'Cảnh báo khi tồn ≤', t: 'number', v: x.minStock }, ...(x.id ? [{ k: 'active', l: 'Đang dùng', t: 'check', v: x.active }] : [])],
+      async v => { await api('/api/admin/products', 'POST', { id: x.id || null, code: v.code, name: v.name, kind: v.kind, unit: v.unit, price: v.price, cost: v.cost, minStock: v.minStock, active: v.active ?? true }); toast('Đã lưu'); });
+  },
+  recv(el) { form('Nhập kho', [{ k: 'qty', l: 'Số lượng', t: 'number', v: 1 }, { k: 'lot', l: 'Số lô' }, { k: 'expiry', l: 'Hạn dùng', t: 'date' }], async v => { await api(`/api/admin/products/${el.dataset.id}/receive`, 'POST', { qty: v.qty, lot: v.lot, expiry: v.expiry || null }); toast('Đã nhập kho'); }); },
+  staffform(el) {
+    const x = window._staff.find(s => s.id === +el.dataset.id) || { name: '', role: 'KTV', phone: '', baseSalary: 0, active: true, serviceIds: [] };
+    form(x.id ? 'Sửa nhân viên' : 'Thêm nhân viên', [{ k: 'name', l: 'Họ tên', v: x.name }, { k: 'role', l: 'Vai trò', t: 'select', v: x.role, opts: [['KTV', 'Kỹ thuật viên'], ['LeTan', 'Lễ tân'], ['ThuNgan', 'Thu ngân'], ['QuanLy', 'Quản lý']] }, { k: 'phone', l: 'SĐT', v: x.phone }, { k: 'baseSalary', l: 'Lương cơ bản', t: 'number', v: x.baseSalary }, ...(x.id ? [{ k: 'active', l: 'Đang làm việc', t: 'check', v: x.active }] : []),
+      { k: 'svc', l: 'Dịch vụ làm được', t: 'multi', v: x.serviceIds, opts: window._svc.map(s => [s.id, s.name]) }, { k: 'username', l: 'Tên đăng nhập', v: x.username || '' }, { k: 'password', l: x.username ? 'Mật khẩu mới (bỏ trống = giữ nguyên)' : 'Mật khẩu (≥ 6 ký tự)', t: 'password' }],
+      async v => { await api('/api/admin/staff', 'POST', { id: x.id || null, name: v.name, role: v.role, phone: v.phone, baseSalary: v.baseSalary, active: v.active ?? true, serviceIds: v.svc, username: v.username, password: v.password }); toast('Đã lưu'); });
+  },
+  ruleform() {
+    const { st, sv, pr } = window._ref;
+    form('Thêm quy tắc hoa hồng', [{ k: 'kind', l: 'Kiểu tính', t: 'select', opts: Object.entries(kindName) }, { k: 'lineKind', l: 'Áp dụng cho', t: 'select', opts: [['Service', 'Dịch vụ'], ['Product', 'Sản phẩm'], ['Package', 'Bán gói']] }, { k: 'role', l: 'Người nhận', t: 'select', opts: [['Worker', 'Người làm'], ['Seller', 'Người bán / tư vấn']] },
+      { k: 'scope', l: 'Phạm vi', t: 'select', opts: [['Default', 'Mặc định (tất cả)'], ['Staff', 'Riêng một nhân viên'], ['Item', 'Riêng một dịch vụ / sản phẩm']] }, { k: 'staff', l: 'Nhân viên (nếu phạm vi = nhân viên)', t: 'select', opts: st.map(x => [x.id, x.name]) }, { k: 'svc', l: 'Dịch vụ (nếu phạm vi = dịch vụ)', t: 'select', opts: sv.map(x => [x.id, x.name]) }, { k: 'prod', l: 'Sản phẩm (nếu phạm vi = sản phẩm)', t: 'select', opts: pr.map(x => [x.id, x.name]) },
+      { k: 'pct', l: '% (cho kiểu %, % lợi nhuận)', t: 'number', v: 10 }, { k: 'amount', l: 'Số tiền (kiểu cố định)', t: 'number' }, { k: 'tiers', l: 'Bậc doanh số tháng: «từ:%» cách nhau dấu phẩy, vd 0:8, 10000000:10' }, { k: 'tours', l: 'Số tour (thưởng đủ tour)', t: 'number' }, { k: 'bonus', l: 'Tiền thưởng', t: 'number' }, { k: 'name', l: 'Ghi chú' }],
+      async v => {
+        const params = { Percent: { pct: v.pct }, ProfitPercent: { pct: v.pct }, Fixed: { amount: v.amount }, TourBonus: { tours: v.tours, bonus: v.bonus }, Tiered: { tiers: (v.tiers || '').split(',').map(x => x.trim()).filter(Boolean).map(x => { const [f, p] = x.split(':'); return { from: +f, pct: +p }; }) } }[v.kind];
+        await api('/api/admin/rules', 'POST', { kind: v.kind, params: JSON.stringify(params), lineKind: v.lineKind, role: v.role, scope: v.scope, scopeId: v.scope === 'Staff' ? +v.staff : v.scope === 'Item' ? +(v.lineKind === 'Product' ? v.prod : v.svc) : null, name: v.name }); toast('Đã thêm quy tắc');
+      });
+  },
+  async ruletoggle(el) { await api(`/api/admin/rules/${el.dataset.id}/active`, 'POST', { active: el.dataset.a === '1' }); refresh(); },
+  pkgform() { form('Thêm gói', [{ k: 'name', l: 'Tên gói' }, { k: 'svc', l: 'Dịch vụ', t: 'select', opts: window._svc.map(s => [s.id, s.name]) }, { k: 'sessions', l: 'Số buổi', t: 'number', v: 10 }, { k: 'price', l: 'Giá cả gói', t: 'number' }, { k: 'days', l: 'Hạn dùng (ngày)', t: 'number', v: 365 }], async v => { await api('/api/admin/packages', 'POST', { name: v.name, serviceId: +v.svc, sessions: v.sessions, price: v.price, validDays: v.days }); toast('Đã thêm gói'); }); },
+  async pkgtoggle(el) { await api(`/api/admin/packages/${el.dataset.id}/active`, 'POST', { active: el.dataset.a === '1' }); refresh(); },
+  tierform(el) { const t = window._tiers.find(x => x.id === +el.dataset.id); form('Sửa cấp ' + t.name, [{ k: 'min', l: 'Chi tiêu 12 tháng từ', t: 'number', v: t.minSpend }, { k: 'sd', l: 'Giảm dịch vụ (%)', t: 'number', v: t.serviceDiscountPct }, { k: 'pd', l: 'Giảm sản phẩm (%)', t: 'number', v: t.productDiscountPct }, { k: 'pr', l: 'Tích điểm (% giá trị, 1 điểm = 1.000đ)', t: 'number', v: t.pointRatePct }, { k: 'perks', l: 'Quyền lợi', v: t.perks }], async v => { await api('/api/admin/tiers/' + t.id, 'POST', { minSpend: v.min, serviceDiscountPct: v.sd, productDiscountPct: v.pd, pointRatePct: v.pr, perks: v.perks }); toast('Đã lưu'); }); },
+  roomform() { form('Thêm phòng', [{ k: 'name', l: 'Tên phòng' }], async v => { await api('/api/admin/rooms', 'POST', { name: v.name }); toast('Đã thêm'); }); },
+  async backup() { const r = await api('/api/admin/backup', 'POST', {}); toast('Đã sao lưu: ' + r.file); },
+});

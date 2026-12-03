@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json; using WebPush;
 using Spa.Core.Data; using Spa.Core.Models; using Spa.Core.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -7,11 +8,62 @@ Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(dbPath))!);
 var db = new SpaDb(dbPath);
 var staffSvc = new StaffService(db); var catalog = new CatalogService(db); var inv = new InventoryService(db);
 var customers = new CustomerService(db); var members = new MembershipService(db); var appts = new AppointmentService(db);
-var comm = new CommissionService(db); var orders = new OrderService(db, catalog, inv, members, comm); var sessions = new SessionService(db, staffSvc);
+var comm = new CommissionService(db); var packages = new PackageService(db); var orders = new OrderService(db, catalog, inv, members, comm, packages); var sessions = new SessionService(db, staffSvc);
+var audit = new AuditService(db); var kv = new KvService(db); var pushStore = new PushStore(db); var reports = new ReportService(db);
+if (kv.Get("vapid_pub") is null) { var k = VapidHelper.GenerateVapidKeys(); kv.Set("vapid_pub", k.PublicKey); kv.Set("vapid_priv", k.PrivateKey); }
+var vapid = new VapidDetails("mailto:spa@example.invalid", kv.Get("vapid_pub")!, kv.Get("vapid_priv")!);
+var pushClient = new WebPushClient();
 Seed.Run(db, staffSvc, catalog, inv, customers, members, appts, comm);
 
 var app = builder.Build();
 var gate = new SemaphoreSlim(1, 1); // một kết nối SQLite → xử lý tuần tự
+var backupDir = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(dbPath))!, "backups");
+// Gửi thông báo đẩy (không chặn request; subscription hết hạn thì xóa)
+void Notify(List<(string Endpoint, string P256dh, string Auth)> subs, string title, string body)
+{
+    if (subs.Count == 0) return; var payload = JsonSerializer.Serialize(new { title, body });
+    _ = Task.Run(async () =>
+    {
+        var dead = new List<string>();
+        foreach (var x in subs)
+            try { await pushClient.SendNotificationAsync(new PushSubscription(x.Endpoint, x.P256dh, x.Auth), payload, vapid); }
+            catch (WebPushException e) when ((int)e.StatusCode is 404 or 410) { dead.Add(x.Endpoint); }
+            catch { }
+        if (dead.Count == 0) return;
+        await gate.WaitAsync(); try { foreach (var d in dead) pushStore.Remove(d); } finally { gate.Release(); }
+    });
+}
+string DoBackup()
+{
+    Directory.CreateDirectory(backupDir); var f = Path.Combine(backupDir, $"spa-{DateTime.Now:yyyyMMdd-HHmmss}.db");
+    db.Exec("VACUUM INTO $1", f);
+    foreach (var old in new DirectoryInfo(backupDir).GetFiles("spa-*.db").OrderByDescending(x => x.Name).Skip(14)) old.Delete();
+    return Path.GetFileName(f);
+}
+// Việc nền: sao lưu mỗi đêm; 8h sáng đẩy nhắc sinh nhật cho quầy
+_ = Task.Run(async () =>
+{
+    while (true)
+    {
+        await Task.Delay(TimeSpan.FromMinutes(10));
+        try
+        {
+            await gate.WaitAsync();
+            try
+            {
+                var now = DateTime.Now; var today = now.ToString("yyyy-MM-dd");
+                if (kv.Get("backup_date") != today) { kv.Set("backup_date", today); DoBackup(); }
+                if (now.Hour >= 8 && kv.Get("bday_push_date") != today)
+                {
+                    kv.Set("bday_push_date", today); var b = customers.UpcomingBirthdays(0).Where(x => !x.Contacted).ToList();
+                    if (b.Count > 0) Notify(pushStore.ForRoles("QuanLy", "LeTan"), "🎂 Sinh nhật hôm nay", string.Join(", ", b.Select(x => x.Customer.Name)));
+                }
+            }
+            finally { gate.Release(); }
+        }
+        catch { }
+    }
+});
 var fails = new ConcurrentDictionary<string, (int n, DateTime until)>();
 static bool Desk(Staff s) => s.Role is "QuanLy" or "LeTan" or "ThuNgan";
 static bool Boss(Staff s) => s.Role == "QuanLy";
@@ -49,7 +101,7 @@ app.MapPost("/api/login", (HttpContext c, LoginReq r) =>
     if (fails.TryGetValue(key, out var f) && f.until > DateTime.UtcNow) return Err(429, "Sai quá nhiều lần, thử lại sau 1 phút");
     var s = staffSvc.Login(r.Username ?? "", r.Password ?? "");
     if (s is null) { fails.AddOrUpdate(key, (1, DateTime.MinValue), (_, o) => (o.n + 1, o.n + 1 >= 5 ? DateTime.UtcNow.AddMinutes(1) : DateTime.MinValue)); return Err(401, "Sai tài khoản hoặc mật khẩu"); }
-    fails.TryRemove(key, out _);
+    fails.TryRemove(key, out _); audit.Log(s.Id, "Đăng nhập");
     return Results.Ok(new { token = sessions.Create(s.Id), staff = Pub(s) });
 });
 app.MapPost("/api/logout", (HttpContext c) => { var h = c.Request.Headers.Authorization.ToString(); if (h.StartsWith("Bearer ")) sessions.Revoke(h[7..]); return Results.Ok(); });
@@ -61,7 +113,7 @@ Get("/api/me", (c, s) => new { staff = Pub(s), pending = appts.PendingFor(s.Id) 
 Get("/api/my/appointments", (c, s) => appts.ForStaff(s.Id, Day(c)));
 Get("/api/me/commission", (c, s) => comm.ForStaff(s.Id, Period(c)) ?? new CommissionRow(s.Id, s.Name, 0, 0, 0, 0, 0));
 Post<EmptyReq>("/api/items/{id}/confirm", (c, s, _) => { appts.Confirm(L(c, "id"), s.Id); return new { ok = true }; });
-Post<RejectReq>("/api/items/{id}/reject", (c, s, r) => { appts.Reject(L(c, "id"), s.Id, r.Reason ?? ""); return new { ok = true }; });
+Post<RejectReq>("/api/items/{id}/reject", (c, s, r) => { appts.Reject(L(c, "id"), s.Id, r.Reason ?? ""); audit.Log(s.Id, "KTV từ chối lịch", $"mục {L(c, "id")}: {r.Reason}"); Notify(pushStore.ForRoles("QuanLy", "LeTan"), "KTV từ chối lịch", $"{s.Name} từ chối — cần đổi KTV"); return new { ok = true }; });
 Post<StatusReq>("/api/appointments/{id}/status", (c, s, r) =>
 {
     var id = L(c, "id"); var a = appts.Get(id) ?? throw new KeyNotFoundException("Không có lịch");
@@ -93,8 +145,14 @@ Get("/api/dashboard", (c, s) =>
         birthdaysToday = customers.UpcomingBirthdays(0).Where(b => !b.Contacted).Select(b => b.Customer.Name) };
 }, Desk);
 Get("/api/appointments", (c, s) => appts.ByDate(Day(c)), Desk);
-Post<NewApptReq>("/api/appointments", (c, s, r) => new { id = appts.Create(r.CustomerId, r.Start, (r.Items ?? []).Select(i => (i.ServiceId, i.StaffId)), r.RoomId, r.Source ?? "QuayLeTan", r.Note ?? "", s.Id) }, Desk);
-Post<ReassignReq>("/api/items/{id}/reassign", (c, s, r) => { appts.Reassign(L(c, "id"), r.StaffId); return new { ok = true }; }, Desk);
+Post<NewApptReq>("/api/appointments", (c, s, r) =>
+{
+    var id = appts.Create(r.CustomerId, r.Start, (r.Items ?? []).Select(i => (i.ServiceId, i.StaffId)), r.RoomId, r.Source ?? "QuayLeTan", r.Note ?? "", s.Id);
+    var a = appts.Get(id)!; audit.Log(s.Id, "Tạo lịch", $"#{id} {a.CustomerName} {a.Start:dd/MM HH:mm}");
+    foreach (var sid in a.Items.Select(i => i.StaffId).Distinct()) Notify(pushStore.For(sid), "Lịch mới chờ xác nhận", $"{a.CustomerName} lúc {a.Start:HH:mm dd/MM}");
+    return new { id };
+}, Desk);
+Post<ReassignReq>("/api/items/{id}/reassign", (c, s, r) => { appts.Reassign(L(c, "id"), r.StaffId); audit.Log(s.Id, "Đổi KTV", $"mục {L(c, "id")} → {r.StaffId}"); Notify(pushStore.For(r.StaffId), "Lịch mới chờ xác nhận", "Bạn được giao một lịch mới"); return new { ok = true }; }, Desk);
 Get("/api/customers", (c, s) => customers.Search((string?)c.Request.Query["q"] ?? ""), Desk);
 Post<NewCustomerReq>("/api/customers", (c, s, r) => new { id = customers.Add(r.Name ?? "", r.Phone ?? "", r.Birthday, r.Allergy ?? "", r.SkinNote ?? "") }, Desk);
 Post<EmptyReq>("/api/customers/{id}/card", (c, s, _) => new { cardNo = members.IssueCard(L(c, "id")) }, Desk);
@@ -112,8 +170,72 @@ Post<EmptyReq>("/api/appointments/{id}/order", (c, s, _) =>
     return orders.Get(orders.CreateFromAppointment(appts, a.Id));
 });
 Get("/api/orders/{id}", (c, s) => orders.Get(L(c, "id")) ?? throw new KeyNotFoundException("Không có đơn"), Desk);
-Post<PayReq>("/api/orders/{id}/pay", (c, s, r) => orders.Pay(L(c, "id"), r.Method ?? "", r.Tip, r.TipStaffId, s.Id), Desk);
+Post<PayReq>("/api/orders/{id}/pay", (c, s, r) => { var res = orders.Pay(L(c, "id"), r.Method ?? "", r.Tip, r.TipStaffId, s.Id); audit.Log(s.Id, "Thanh toán", $"đơn {L(c, "id")}: {res.Total}đ {r.Method}"); return res; }, Desk);
 Get("/api/commission", (c, s) => comm.Report(Period(c)), Boss);
+
+// ---- thông báo đẩy
+Get("/api/push/key", (c, s) => new { key = vapid.PublicKey });
+Post<PushSubReq>("/api/push/subscribe", (c, s, r) => { pushStore.Save(s.Id, r.Endpoint ?? "", r.Keys?.P256dh ?? "", r.Keys?.Auth ?? ""); return new { ok = true }; });
+Post<PushUnsubReq>("/api/push/unsubscribe", (c, s, r) => { pushStore.Remove(r.Endpoint ?? ""); return new { ok = true }; });
+
+// ---- khách, liệu trình, đơn lẻ (quầy)
+Get("/api/packages", (c, s) => packages.List().Select(p => new { p.Id, p.Name, p.ServiceName, p.Sessions, p.Price, p.ValidDays }), Desk);
+Get("/api/customers/{id}/packages", (c, s) => packages.ForCustomer(L(c, "id")), Desk);
+Post<NewOrderReq>("/api/orders", (c, s, r) => orders.Get(orders.CreateWalkIn(r.CustomerId)), Desk);
+Post<SellPkgReq>("/api/orders/{id}/packages", (c, s, r) => { orders.AddPackageLine(L(c, "id"), r.PackageId, r.SellerId ?? s.Id); return orders.Get(L(c, "id")); }, Desk);
+Post<UsePkgReq>("/api/order-lines/{id}/use-package", (c, s, r) => { orders.UsePackage(L(c, "id"), r.CustomerPackageId); return new { ok = true }; }, Desk);
+Get("/api/customers/{id}/profile", (c, s) =>
+{
+    var id = L(c, "id"); var cu = customers.Get(id) ?? throw new KeyNotFoundException("Không có khách");
+    return new { cu.Id, cu.Name, cu.Phone, cu.Birthday, cu.Allergy, cu.SkinNote, cu.Note, cu.CardNo, Tier = cu.TierName, cu.Points, Spend12m = orders.Spend12m(id), Packages = packages.ForCustomer(id),
+        NextTier = members.NextTier(orders.Spend12m(id))?.Name };
+}, Desk);
+
+// ---- báo cáo (quản lý)
+Get("/api/reports", (c, s) =>
+{
+    var to = DateTime.TryParse(c.Request.Query["to"], out var t) ? t : db.Now(); var from = DateTime.TryParse(c.Request.Query["from"], out var f) ? f : to.AddDays(-29);
+    if (from > to || (to - from).TotalDays > 400) throw new ArgumentException("Khoảng ngày không hợp lệ");
+    return new { summary = reports.Summarize(from, to), daily = reports.Daily(from, to), byService = reports.ByService(from, to), byProduct = reports.ByProduct(from, to), byStaff = reports.ByStaff(from, to), topCustomers = reports.TopCustomers(from, to) };
+}, Boss);
+
+// ---- quản trị danh mục (quản lý)
+Get("/api/admin/services", (c, s) => catalog.List(false).Select(x => new { x.Id, x.Name, x.Price, x.Minutes, x.BufferMinutes, x.CategoryId, x.Active, Recipe = catalog.Recipe(x.Id).Select(r => new { productId = r.productId, qty = r.qty }) }), Boss);
+Post<SvcReq>("/api/admin/services", (c, s, r) =>
+{
+    var id = r.Id ?? catalog.AddService(r.Name ?? "", r.Price, r.Minutes, r.CategoryId, r.BufferMinutes);
+    if (r.Id is not null) catalog.UpdateFull(id, r.Name ?? "", r.Price, r.Minutes, r.BufferMinutes, r.CategoryId);
+    catalog.SetActive(id, r.Active ?? true); if (r.Recipe is not null) catalog.SetRecipe(id, r.Recipe.Select(x => (x.ProductId, x.Qty)));
+    audit.Log(s.Id, r.Id is null ? "Thêm dịch vụ" : "Sửa dịch vụ", r.Name ?? ""); return new { id };
+}, Boss);
+Get("/api/admin/products", (c, s) => inv.List().Select(p => new { p.Id, p.Code, p.Name, p.Kind, p.Price, p.Cost, p.Unit, p.MinStock, p.Stock, p.Active }), Boss);
+Post<ProdReq>("/api/admin/products", (c, s, r) =>
+{
+    var id = r.Id ?? inv.AddProduct(r.Code ?? "", r.Name ?? "", r.Price, r.Cost, r.Kind ?? "BanLe", r.Unit ?? "cái", r.MinStock);
+    if (r.Id is not null) inv.Update(id, r.Name ?? "", r.Price, r.Cost, r.MinStock, r.Active ?? true);
+    audit.Log(s.Id, r.Id is null ? "Thêm sản phẩm" : "Sửa sản phẩm", r.Name ?? ""); return new { id };
+}, Boss);
+Post<ReceiveReq>("/api/admin/products/{id}/receive", (c, s, r) => { inv.Receive(L(c, "id"), r.Qty, r.Expiry, r.Lot ?? "", s.Id); audit.Log(s.Id, "Nhập kho", $"SP {L(c, "id")} +{r.Qty}"); return new { ok = true }; }, Boss);
+Get("/api/admin/staff", (c, s) => staffSvc.List(false).Select(x => new { x.Id, x.Name, x.Role, x.Phone, x.BaseSalary, x.Active, x.Username, ServiceIds = staffSvc.ServiceIds(x.Id) }), Boss);
+Post<StaffReq>("/api/admin/staff", (c, s, r) =>
+{
+    var id = r.Id ?? staffSvc.Add(r.Name ?? "", r.Role ?? "KTV", r.Phone ?? "", r.BaseSalary);
+    if (r.Id is not null) { staffSvc.Update(id, r.Name ?? "", r.Role ?? "KTV", r.Phone ?? "", r.BaseSalary); staffSvc.SetActive(id, r.Active ?? true); }
+    if (r.ServiceIds is not null) staffSvc.SetServices(id, r.ServiceIds);
+    if (!string.IsNullOrWhiteSpace(r.Username) && !string.IsNullOrEmpty(r.Password)) staffSvc.SetLogin(id, r.Username, r.Password);
+    audit.Log(s.Id, r.Id is null ? "Thêm nhân viên" : "Sửa nhân viên", r.Name ?? ""); return new { id };
+}, Boss);
+Post<RoomReq>("/api/admin/rooms", (c, s, r) => new { id = appts.AddRoom(r.Name ?? "") }, Boss);
+Get("/api/admin/rules", (c, s) => comm.Rules(), Boss);
+Post<RuleReq>("/api/admin/rules", (c, s, r) => { var id = comm.AddRule(r.Kind ?? "", r.Params ?? "{}", r.LineKind ?? "Service", r.Role ?? "Worker", r.Scope ?? "Default", r.ScopeId, r.Name ?? ""); audit.Log(s.Id, "Thêm quy tắc hoa hồng", r.Kind ?? ""); return new { id }; }, Boss);
+Post<ActiveReq>("/api/admin/rules/{id}/active", (c, s, r) => { comm.SetActive(L(c, "id"), r.Active); return new { ok = true }; }, Boss);
+Get("/api/admin/tiers", (c, s) => members.Tiers(), Boss);
+Post<TierReq>("/api/admin/tiers/{id}", (c, s, r) => { members.UpdateTier(L(c, "id"), r.MinSpend, r.ServiceDiscountPct, r.ProductDiscountPct, r.PointRatePct, r.Perks ?? ""); audit.Log(s.Id, "Sửa cấp thẻ", $"{L(c, "id")}"); return new { ok = true }; }, Boss);
+Get("/api/admin/packages", (c, s) => packages.List(false), Boss);
+Post<PkgReq>("/api/admin/packages", (c, s, r) => { var id = packages.Add(r.Name ?? "", r.ServiceId, r.Sessions, r.Price, r.ValidDays <= 0 ? 365 : r.ValidDays); audit.Log(s.Id, "Thêm gói", r.Name ?? ""); return new { id }; }, Boss);
+Post<ActiveReq>("/api/admin/packages/{id}/active", (c, s, r) => { packages.SetActive(L(c, "id"), r.Active); return new { ok = true }; }, Boss);
+Get("/api/admin/audit", (c, s) => audit.Recent(100).Select(a => new { a.At, a.Staff, a.Action, a.Detail }), Boss);
+Post<EmptyReq>("/api/admin/backup", (c, s, _) => { var f = DoBackup(); audit.Log(s.Id, "Sao lưu", f); return new { file = f }; }, Boss);
 
 app.UseDefaultFiles(); app.UseStaticFiles();
 app.Run();
@@ -153,3 +275,20 @@ static class Seed
         Console.WriteLine("[Spa] Đã nạp dữ liệu demo (lan / mai / trang — mật khẩu demo1234).");
     }
 }
+
+record PushKeys(string? P256dh, string? Auth);
+record PushSubReq(string? Endpoint, PushKeys? Keys);
+record PushUnsubReq(string? Endpoint);
+record NewOrderReq(long? CustomerId);
+record SellPkgReq(long PackageId, long? SellerId);
+record UsePkgReq(long CustomerPackageId);
+record RecipeItem(long ProductId, double Qty);
+record SvcReq(long? Id, string? Name, int Price, int Minutes, int BufferMinutes, long? CategoryId, bool? Active, List<RecipeItem>? Recipe);
+record ProdReq(long? Id, string? Code, string? Name, string? Kind, int Price, int Cost, string? Unit, double MinStock, bool? Active);
+record ReceiveReq(double Qty, DateTime? Expiry, string? Lot);
+record StaffReq(long? Id, string? Name, string? Role, string? Phone, int BaseSalary, bool? Active, List<long>? ServiceIds, string? Username, string? Password);
+record RoomReq(string? Name);
+record RuleReq(string? Kind, string? Params, string? LineKind, string? Role, string? Scope, long? ScopeId, string? Name);
+record ActiveReq(bool Active);
+record TierReq(long MinSpend, double ServiceDiscountPct, double ProductDiscountPct, double PointRatePct, string? Perks);
+record PkgReq(string? Name, long ServiceId, int Sessions, int Price, int ValidDays);

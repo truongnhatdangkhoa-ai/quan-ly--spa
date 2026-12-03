@@ -16,6 +16,11 @@ public sealed class CatalogService(SpaDb db)
     public ServiceItem? Get(long id) => db.Query(Sel + " WHERE id=$1", Map, id).FirstOrDefault();
     public List<ServiceItem> List(bool onlyActive = true) => db.Query(Sel + (onlyActive ? " WHERE active=1" : "") + " ORDER BY name", Map);
     public void Update(long id, string name, int price, int minutes) => db.Exec("UPDATE services SET name=$2,price=$3,minutes=$4 WHERE id=$1", id, name.Trim(), price, minutes);
+    public void UpdateFull(long id, string name, int price, int minutes, int buffer, long? categoryId)
+    {
+        if (string.IsNullOrWhiteSpace(name) || price < 0 || minutes <= 0 || buffer < 0) throw new ArgumentException("Thông tin dịch vụ không hợp lệ");
+        db.Exec("UPDATE services SET name=$2,price=$3,minutes=$4,buffer_minutes=$5,category_id=$6 WHERE id=$1", id, name.Trim(), price, minutes, buffer, categoryId);
+    }
     public void SetActive(long id, bool a) => db.Exec("UPDATE services SET active=$2 WHERE id=$1", id, a ? 1 : 0);
 
     /// <summary>Định mức sản phẩm tiêu hao cho 1 lần làm dịch vụ.</summary>

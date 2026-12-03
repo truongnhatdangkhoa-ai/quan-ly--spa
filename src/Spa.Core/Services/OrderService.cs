@@ -1,7 +1,7 @@
 using Spa.Core.Data;
 namespace Spa.Core.Services;
 
-public record OrderLine(long Id, string Kind, long RefId, string Name, double Qty, int UnitPrice, long Amount, long? SellerStaffId);
+public record OrderLine(long Id, string Kind, long RefId, string Name, double Qty, int UnitPrice, long Amount, long? SellerStaffId, long? PackageUseId = null);
 public record Order(long Id, long? CustomerId, long? AppointmentId, string Status, DateTime CreatedAt, long Subtotal, long Total, string? Method, long Tip, List<OrderLine> Lines);
 public record PayResult(long Total, int PointsEarned, long Commission, List<string> Warnings);
 
@@ -73,8 +73,8 @@ public sealed class OrderService(SpaDb db, CatalogService catalog, InventoryServ
         var o = db.Query("SELECT id,customer_id,appointment_id,status,created_at,subtotal,total,method,tip FROM orders WHERE id=$1",
             r => (r.GetInt64(0), r.IsDBNull(1) ? (long?)null : r.GetInt64(1), r.IsDBNull(2) ? (long?)null : r.GetInt64(2), r.GetString(3), DateTime.Parse(r.GetString(4)), r.GetInt64(5), r.GetInt64(6), r.IsDBNull(7) ? null : r.GetString(7), r.GetInt64(8)), id).FirstOrDefault();
         if (o == default) return null;
-        var lines = db.Query("SELECT id,kind,ref_id,name,qty,unit_price,amount,seller_staff_id FROM order_lines WHERE order_id=$1 ORDER BY id",
-            r => new OrderLine(r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.GetString(3), r.GetDouble(4), r.GetInt32(5), r.GetInt64(6), r.IsDBNull(7) ? null : r.GetInt64(7)), id);
+        var lines = db.Query("SELECT id,kind,ref_id,name,qty,unit_price,amount,seller_staff_id,package_use_id FROM order_lines WHERE order_id=$1 ORDER BY id",
+            r => new OrderLine(r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.GetString(3), r.GetDouble(4), r.GetInt32(5), r.GetInt64(6), r.IsDBNull(7) ? null : r.GetInt64(7), r.IsDBNull(8) ? null : r.GetInt64(8)), id);
         return new Order(o.Item1, o.Item2, o.Item3, o.Item4, o.Item5, o.Item6, o.Item7, o.Item8, o.Item9, lines);
     }
 
