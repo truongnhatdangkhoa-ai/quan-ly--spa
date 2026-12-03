@@ -38,6 +38,7 @@
   | Kim cương | 30tr | 15% | 8% | 5% | Phòng VIP + quà |
 
   Tự nâng/hạ hạng, đổi điểm lấy dịch vụ/voucher, POS tự áp ưu đãi theo cấp, điện thoại KTV thấy cấp của khách. (Các con số là mẫu, chỉnh được ở backend.)
+- **Nhắc sinh nhật khách**: bảng "Sinh nhật" (hôm nay / 7 ngày tới / tháng này); nhắc lễ tân 7 ngày trước và đúng ngày (PC + đẩy điện thoại); tự gửi Zalo/SMS chúc mừng kèm voucher theo cấp thẻ (hạn 30 ngày); điện thoại KTV hiện huy hiệu "Hôm nay sinh nhật" ở hồ sơ khách để chúc trực tiếp. Có thể bật/tắt từng kênh, tránh gửi trùng trong năm.
 - **Đặt lịch**: lịch theo ngày/tuần, theo nhân viên & phòng, chống trùng giờ, nhiều dịch vụ trong 1 lịch, nguồn đặt (gọi, Zalo, web, tại quầy), nhắc lịch qua Zalo/SMS.
 - **Luồng trạng thái lịch**: `Mới → Đã giao KTV → KTV xác nhận / từ chối → Khách đến → Đang làm → Hoàn tất → Thanh toán` (+ Hủy / Không đến).
 - **Đơn hàng / POS**: bán dịch vụ + sản phẩm cùng hóa đơn, ghi **nhân viên tư vấn bán** từng dòng, giảm giá, voucher, trừ thẻ/liệu trình, thanh toán tiền mặt/CK/thẻ/QR, in phiếu.
@@ -70,7 +71,7 @@
 13. Hóa đơn điện tử / xuất VAT (giai đoạn sau), đa chi nhánh (giai đoạn sau).
 
 ## 6. Mô hình dữ liệu SQLite (rút gọn)
-`membership_tiers`, `member_cards`, `point_ledger`, `customers`, `staff`, `services`, `service_categories`, `service_products` (định mức), `products`, `product_batches`, `stock_moves`, `rooms`,
+`birthday_reminders`, `membership_tiers`, `member_cards`, `point_ledger`, `customers`, `staff`, `services`, `service_categories`, `service_products` (định mức), `products`, `product_batches`, `stock_moves`, `rooms`,
 `appointments`, `appointment_items` (dịch vụ + KTV), `orders`, `order_lines` (loại dòng, nhân viên làm, nhân viên bán), `payments`,
 `packages`, `customer_packages`, `vouchers`, `commissions`, `shifts`, `reviews`, `audit_log`, `sync_queue`.
 
