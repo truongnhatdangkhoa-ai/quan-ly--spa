@@ -24,6 +24,14 @@ Toàn bộ dữ liệu là 1 file SQLite (`SPA_DB`). Sao lưu an toàn khi đang
 | Lễ tân / Thu ngân | Mọi thao tác quầy: tạo lịch, đổi KTV, khách, thanh toán, sinh nhật |
 | Quản lý | Như quầy + báo cáo hoa hồng toàn bộ |
 
-## Đã làm / chưa làm
-- Có: đăng nhập, khóa 1 phút sau 5 lần sai, lịch + xác nhận realtime (tự làm mới 20 giây), thông báo trình duyệt khi app đang mở, hàng chờ offline cho thao tác KTV.
-- Chưa: **Web Push thật** (nhận thông báo khi đóng app — cần khóa VAPID + đăng ký subscription), màn hình quản lý danh mục (dịch vụ/sản phẩm/nhân viên/quy tắc hoa hồng — hiện thêm qua code/seed), app PC Avalonia, đa chi nhánh trên giao diện.
+## Bản phát hành thử nghiệm
+- **Windows** (`SpaManager-win-x64.zip`): giải nén, chạy `SpaManager.exe` → nhập mật khẩu quản trị lần đầu → «Khởi động máy chủ». Điện thoại cùng Wi-Fi mở địa chỉ hiện trong cửa sổ (Windows có thể hỏi cho phép tường lửa — chọn Cho phép mạng riêng). Dữ liệu ở `%LOCALAPPDATA%\SpaManager`.
+- **Linux / VPS** (`spa-server-linux-x64.tar.gz`): giải nén, `SPA_ADMIN_PASSWORD=... ./Spa.Server`. Hoặc Docker: `deploy/Dockerfile`.
+- Đăng nhập web: `admin` + mật khẩu vừa đặt → tab **Quản lý** để tạo dịch vụ, sản phẩm, nhân viên (kèm tài khoản KTV), phòng, quy tắc hoa hồng, gói, cấp thẻ.
+
+## Thông báo đẩy (Web Push)
+Cần HTTPS. Android/Chrome: vào tab **Tôi** → «Bật». iPhone: Chia sẻ → «Thêm vào MH chính», mở từ icon rồi bật (iOS 16.4+). Khóa VAPID tự sinh và lưu trong CSDL. Server cũng tự đẩy nhắc sinh nhật cho quầy lúc 8h và sao lưu mỗi đêm (14 bản gần nhất, thư mục `backups/` cạnh file CSDL).
+
+## Đã kiểm tra / chưa kiểm tra
+- Đã chạy thật trên Linux: 25 test lõi; trọn luồng web (đặt lịch, chống trùng, KTV xác nhận, offline, thanh toán, bán gói, báo cáo, quản lý danh mục); ứng dụng Host mở và điều khiển server (trong Xvfb).
+- **Chưa thử trên thiết bị thật**: gửi/nhận Web Push thật (đã thử đăng ký và gửi tới endpoint giả không làm hỏng server), bản Windows (.exe), iPhone.

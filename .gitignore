@@ -2,3 +2,6 @@ bin/
 obj/
 *.db
 *.db-*
+data/
+out/
+*.tmp.js

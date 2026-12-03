@@ -1,0 +1,37 @@
+name: build-release
+on:
+  push:
+    branches: ['claude/**']
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Test
+        run: dotnet test tests/Spa.Core.Tests -c Release
+      - name: Publish Windows (máy chủ + ứng dụng quầy)
+        run: |
+          dotnet publish src/Spa.Server -c Release -r win-x64 --self-contained -o out/win/server
+          dotnet publish src/Spa.Host -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o out/win
+          cp docs/TRIEN-KHAI.md out/win/HUONG-DAN.md
+          (cd out/win && zip -qr ../../SpaManager-win-x64.zip .)
+      - name: Publish Linux server
+        run: |
+          dotnet publish src/Spa.Server -c Release -r linux-x64 --self-contained -o out/linux
+          cp docs/TRIEN-KHAI.md out/linux/HUONG-DAN.md
+          tar -czf spa-server-linux-x64.tar.gz -C out/linux .
+      - name: Create release
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then TAG="${GITHUB_REF_NAME}"; else TAG="v0.2.0-test.${GITHUB_RUN_NUMBER}"; fi
+          gh release create "$TAG" SpaManager-win-x64.zip spa-server-linux-x64.tar.gz --target "$GITHUB_SHA" --prerelease \
+            --title "Spa Manager $TAG (bản thử nghiệm)" \
+            --notes "Bản thử nghiệm. Windows: giải nén SpaManager-win-x64.zip, chạy SpaManager.exe. Linux/VPS: giải nén tar.gz, chạy ./Spa.Server (xem HUONG-DAN.md). Commit ${GITHUB_SHA::7}."
