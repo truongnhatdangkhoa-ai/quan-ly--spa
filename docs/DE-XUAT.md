@@ -1,0 +1,82 @@
+# Đề xuất dự án: Quản lý Spa (C# + SQLite + điện thoại)
+
+> Bản **đề xuất + mockup** — chưa viết code thật. Xem mockup: mở `mockup/index.html` bằng trình duyệt.
+
+## 1. Mục tiêu
+- Một phần mềm quản lý spa: **PC làm quầy lễ tân / backend**, **điện thoại cho nhân viên (KTV) và quản lý**.
+- Quản lý: khách hàng, dịch vụ, liệu trình, sản phẩm, kho, đặt lịch, đơn hàng, nhân viên, hoa hồng.
+- Theo dõi **nhân viên nào phục vụ khách nào – làm dịch vụ gì – bán sản phẩm gì**; nhân viên nhận lịch và **xác nhận ngay trên điện thoại**.
+
+## 2. Kiến trúc (lấy mẫu từ `kholanh-csharp`)
+| Lớp | Công nghệ | Lấy mẫu từ |
+|---|---|---|
+| `Spa.Core` | .NET 8, SQLite (Microsoft.Data.Sqlite), logic thuần + Service, có unit test | `KhoLanh.Core` |
+| `Spa.App` (PC) | Avalonia, giao diện viết bằng code, theme sáng/tối, menu ngang 2 tầng, phân quyền theo module | `KhoLanh.App` |
+| `Spa.Server` | Máy chủ không giao diện (Linux/Windows service), kênh mã hóa AES-GCM, LAN + đường hầm Cloudflare | `KhoLanh.Server` |
+| `Spa.Mobile` | Capacitor (web + APK/IPA), nhận lịch, xác nhận, ghi dịch vụ | `kholanh-csharp-mobile` |
+| Tự cập nhật | GitHub Actions đóng gói 1 file `.exe`, app tự cập nhật | `build.yml`, `AppUpdater` |
+
+**Kết nối PC ↔ điện thoại:** PC (hoặc Server) giữ SQLite chính; điện thoại gọi API mã hóa qua LAN/Internet. Đề xuất **điện thoại nối trực tiếp Spa.Server** (thay vì Google Sheet trung gian như repo mẫu) để lịch hẹn cập nhật gần thời gian thực; có **sổ chờ offline** khi mất mạng, nối lại tự gộp (như repo mẫu). Thông báo đẩy (FCM/APNs) khi có lịch mới.
+
+## 3. Module & dữ liệu
+### 3.1 Danh mục (backend)
+- **Dịch vụ**: tên, nhóm (Chăm sóc da, Massage, Nail, Gội đầu dưỡng sinh, Triệt lông, Xông hơi…), thời lượng, giá, phòng/giường yêu cầu, sản phẩm tiêu hao (định mức), % hoa hồng.
+- **Liệu trình / thẻ**: gói N buổi, thẻ trả trước, hạn dùng, số buổi còn lại.
+- **Sản phẩm**: mã, tên, nhóm (bán lẻ / dùng trong liệu trình), giá nhập – giá bán, tồn, hạn sử dụng, lô, cảnh báo sắp hết / sắp hết hạn.
+- **Nhân viên**: hồ sơ, vai trò (Lễ tân, KTV, Quản lý, Thu ngân), dịch vụ làm được, ca làm, lương cơ bản, % hoa hồng, tài khoản điện thoại.
+- **Phòng/giường**, **Nhà cung cấp**, **Khuyến mãi / voucher**.
+
+### 3.2 Nghiệp vụ
+- **Khách hàng (CRM)**: SĐT, ngày sinh, tình trạng da/dị ứng/ghi chú, lịch sử dịch vụ, ảnh trước–sau, hạng thành viên, điểm tích lũy.
+- **Đặt lịch**: lịch theo ngày/tuần, theo nhân viên & phòng, chống trùng giờ, nhiều dịch vụ trong 1 lịch, nguồn đặt (gọi, Zalo, web, tại quầy), nhắc lịch qua Zalo/SMS.
+- **Luồng trạng thái lịch**: `Mới → Đã giao KTV → KTV xác nhận / từ chối → Khách đến → Đang làm → Hoàn tất → Thanh toán` (+ Hủy / Không đến).
+- **Đơn hàng / POS**: bán dịch vụ + sản phẩm cùng hóa đơn, ghi **nhân viên tư vấn bán** từng dòng, giảm giá, voucher, trừ thẻ/liệu trình, thanh toán tiền mặt/CK/thẻ/QR, in phiếu.
+- **Kho**: nhập – xuất – kiểm kê, tự trừ tồn theo định mức dịch vụ, cảnh báo hết/hết hạn.
+- **Hoa hồng & lương**: tính theo dịch vụ thực hiện + sản phẩm bán + tip; chốt kỳ, xuất Excel.
+- **Chấm công / ca làm**, nghỉ phép.
+- **Báo cáo**: doanh thu theo ngày/dịch vụ/nhân viên, công suất phòng, khách mới–quay lại, tồn kho, lãi gộp.
+
+## 4. App điện thoại cho nhân viên
+- Đăng nhập tài khoản riêng; chỉ thấy **lịch của mình**.
+- Thông báo lịch mới → **Xác nhận / Từ chối (kèm lý do)**.
+- Bấm **Khách đến → Bắt đầu → Hoàn tất**; ghi chú buổi làm, ảnh trước/sau, sản phẩm đã dùng/bán thêm.
+- Xem **hồ sơ khách** (dị ứng, sở thích, lần trước làm gì).
+- Xem **hoa hồng hôm nay / tháng**, ca làm, xin nghỉ.
+- Quản lý xem toàn bộ lịch, doanh thu nhanh.
+
+## 5. Đề xuất theo chuẩn ngành spa
+1. **Phiếu tư vấn & cam kết (consent)** trước liệu trình xâm lấn nhẹ; khách ký trên màn hình.
+2. **Hồ sơ da / bệnh sử / dị ứng** và cảnh báo khi đặt dịch vụ chống chỉ định.
+3. **Buffer dọn phòng** giữa 2 lịch (10–15 phút) và **vệ sinh/khử khuẩn** có checklist.
+4. **Liệu trình & thẻ trả trước** có hạn dùng, bảo lưu, chuyển nhượng, cảnh báo sắp hết buổi.
+5. **Định mức sản phẩm** cho từng dịch vụ → trừ kho tự động, tính giá vốn thật.
+6. **Hoa hồng nhiều cấp**: người làm dịch vụ, người tư vấn, người giới thiệu; chia khi 2 KTV cùng làm.
+7. **Hạng thành viên & điểm thưởng**, sinh nhật, voucher, giới thiệu bạn.
+8. **Nhắc lịch & chăm sóc sau dịch vụ** (hỏi thăm sau 24h, nhắc tái khám/tái liệu trình).
+9. **Đánh giá hài lòng** (1–5 sao) sau mỗi buổi, gắn với nhân viên.
+10. **Quản lý lô & hạn dùng mỹ phẩm** (FEFO), thu hồi lô lỗi.
+11. **Nhật ký thao tác (audit log)**, phân quyền theo vai trò, sao lưu SQLite tự động hằng ngày.
+12. **Bảo mật dữ liệu khách** (mã hóa kênh, ẩn SĐT cho KTV khi không cần, tuân thủ quy định dữ liệu cá nhân).
+13. Hóa đơn điện tử / xuất VAT (giai đoạn sau), đa chi nhánh (giai đoạn sau).
+
+## 6. Mô hình dữ liệu SQLite (rút gọn)
+`customers`, `staff`, `services`, `service_categories`, `service_products` (định mức), `products`, `product_batches`, `stock_moves`, `rooms`,
+`appointments`, `appointment_items` (dịch vụ + KTV), `orders`, `order_lines` (loại dòng, nhân viên làm, nhân viên bán), `payments`,
+`packages`, `customer_packages`, `vouchers`, `commissions`, `shifts`, `reviews`, `audit_log`, `sync_queue`.
+
+## 7. Lộ trình
+| Giai đoạn | Nội dung |
+|---|---|
+| 0 | Duyệt mockup, chốt phạm vi (tài liệu này) |
+| 1 | `Spa.Core` + SQLite: danh mục, khách, nhân viên, dịch vụ, sản phẩm + test |
+| 2 | Đặt lịch, trạng thái, POS/đơn hàng, thanh toán |
+| 3 | `Spa.Server` + app điện thoại: nhận lịch, xác nhận, ghi dịch vụ, thông báo đẩy |
+| 4 | Kho, hoa hồng/lương, báo cáo, liệu trình & thẻ |
+| 5 | Nhắc lịch Zalo/SMS, đánh giá, đa chi nhánh, hóa đơn điện tử |
+
+## 8. Câu hỏi cần bạn chốt
+1. Một cơ sở hay nhiều chi nhánh?
+2. Điện thoại nối qua LAN spa hay cần dùng ngoài Internet (cần Server/Cloudflare)?
+3. Có cần nhắc lịch Zalo/SMS (có phí) không?
+4. Cách tính hoa hồng hiện tại (theo %, theo bậc, theo tour)?
+5. Android, iOS, hay cả hai?

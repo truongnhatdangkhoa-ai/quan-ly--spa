@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spa — Mockup</title>
+<style>
+:root{--ink:#2b2433;--mut:#7a7084;--acc:#b0457a;--acc2:#f6e3ee;--bg:#faf6f8;--ok:#1e7b4a;--okb:#e3f4ea;--wa:#9a5b00;--wab:#fff2d6;--bad:#b42318;--badb:#fde8e6;--inf:#5b4bc4;--infb:#eeebfc;--ln:#eadfe6}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 "Be Vietnam Pro",system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+header{background:#fff;border-bottom:1px solid var(--ln);padding:10px 18px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+header h1{font-size:17px;margin:0;color:var(--acc)}
+.seg button{border:1px solid var(--ln);background:#fff;padding:6px 14px;cursor:pointer;font:inherit}
+.seg button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.wrap{display:flex;min-height:calc(100vh - 54px)}
+nav{width:200px;background:#fff;border-right:1px solid var(--ln);padding:10px}
+nav a{display:block;padding:8px 12px;border-radius:8px;cursor:pointer;color:var(--ink)}
+nav a.on{background:var(--acc2);color:var(--acc);font-weight:600}
+nav small{display:block;color:var(--mut);margin:12px 12px 4px;text-transform:uppercase;font-size:10px}
+main{flex:1;padding:18px;overflow:auto}
+h2{margin:0 0 12px;font-size:18px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+.card{background:#fff;border:1px solid var(--ln);border-radius:12px;padding:14px}
+.card b{font-size:22px;display:block}.card span{color:var(--mut);font-size:12px}
+table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--ln);border-radius:12px;overflow:hidden}
+th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--ln)}th{background:#fdf9fb;font-size:12px;color:var(--mut)}
+.pill{padding:2px 9px;border-radius:99px;font-size:12px;white-space:nowrap}
+.ok{background:var(--okb);color:var(--ok)}.warn{background:var(--wab);color:var(--wa)}.bad{background:var(--badb);color:var(--bad)}.info{background:var(--infb);color:var(--inf)}
+.btn{border:1px solid var(--ln);background:#fff;border-radius:8px;padding:6px 12px;cursor:pointer;font:inherit}
+.btn.p{background:var(--acc);color:#fff;border-color:var(--acc)}.btn.d{color:var(--bad)}
+.bar{display:flex;gap:8px;margin-bottom:12px;align-items:center}.bar input{padding:7px 10px;border:1px solid var(--ln);border-radius:8px;flex:1;max-width:280px}
+.grid{display:grid;grid-template-columns:70px repeat(3,1fr);background:#fff;border:1px solid var(--ln);border-radius:12px;overflow:hidden}
+.grid div{border-bottom:1px solid var(--ln);border-right:1px solid var(--ln);padding:6px 8px;min-height:44px;font-size:12px}
+.grid .h{background:#fdf9fb;font-weight:600}.ev{background:var(--acc2);border-left:3px solid var(--acc);border-radius:6px;padding:4px 6px}
+.hide{display:none}
+/* phone */
+.phones{display:flex;gap:30px;justify-content:center;flex-wrap:wrap;padding:24px}
+.phone{width:320px;height:620px;background:#111;border-radius:36px;padding:12px;box-shadow:0 10px 30px #0003}
+.scr{background:#fff;height:100%;border-radius:26px;overflow:auto;position:relative}
+.top{background:var(--acc);color:#fff;padding:18px 16px 12px}.top small{opacity:.8}
+.pc{padding:12px}.job{border:1px solid var(--ln);border-radius:12px;padding:12px;margin-bottom:10px}
+.job .row{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
+.tabs{position:sticky;bottom:0;background:#fff;border-top:1px solid var(--ln);display:flex;justify-content:space-around;padding:8px;font-size:11px;color:var(--mut)}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:10px 18px;border-radius:99px;display:none}
+.note{max-width:340px;color:var(--mut);font-size:13px;align-self:center}
+</style></head><body>
+<header><h1>🌸 Spa Manager — mockup</h1>
+<div class="seg"><button id="bPC" class="on" onclick="mode('pc')">💻 Backend (PC)</button><button id="bPh" onclick="mode('ph')">📱 Điện thoại nhân viên</button></div>
+<span style="color:var(--mut);font-size:12px">Dữ liệu mẫu — bấm thử các nút</span></header>
+
+<div id="pc" class="wrap">
+<nav id="nav"></nav>
+<main id="main"></main>
+</div>
+
+<div id="ph" class="phones hide">
+ <div class="phone"><div class="scr" id="p1"></div></div>
+ <div class="phone"><div class="scr" id="p2"></div></div>
+ <div class="note"><b>Luồng:</b><br>1. Lễ tân tạo lịch ở PC và giao cho KTV.<br>2. KTV nhận thông báo → <b>Xác nhận</b> trên điện thoại (màn trái).<br>3. Khi khách đến: Bắt đầu → Hoàn tất, ghi sản phẩm bán thêm (màn phải).<br>4. Trạng thái đồng bộ lại về PC và tính hoa hồng.</div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const staff=[["Lan","KTV Chăm sóc da","12%"],["Mai","KTV Massage","10%"],["Hương","KTV Nail","15%"],["Trang","Lễ tân","—"]];
+let appts=[
+ {id:1,t:"09:00",kh:"Nguyễn Thu Hà",dv:"Chăm sóc da cơ bản (60')",nv:"Lan",room:"P1",st:"Mới"},
+ {id:2,t:"10:30",kh:"Trần Bích Ngọc",dv:"Massage body đá nóng (90')",nv:"Mai",room:"P2",st:"Đã xác nhận"},
+ {id:3,t:"13:00",kh:"Lê Phương Anh",dv:"Nail gel + trang trí",nv:"Hương",room:"P3",st:"Mới"},
+ {id:4,t:"15:00",kh:"Nguyễn Thu Hà",dv:"Gội đầu dưỡng sinh (45')",nv:"Lan",room:"P1",st:"Mới"}];
+const cls=s=>({"Mới":"warn","Đã xác nhận":"info","Đang làm":"info","Hoàn tất":"ok","Từ chối":"bad"}[s]||"info");
+const pages={
+dash:()=>`<h2>Tổng quan hôm nay</h2><div class="cards">
+<div class="card"><b>${appts.length}</b><span>Lịch hẹn</span></div>
+<div class="card"><b>${appts.filter(a=>a.st=="Mới").length}</b><span>Chờ KTV xác nhận</span></div>
+<div class="card"><b>4.850.000đ</b><span>Doanh thu tạm tính</span></div>
+<div class="card"><b>3</b><span>Sản phẩm sắp hết</span></div></div>
+<h2 style="font-size:15px">Lịch hôm nay</h2>${apptTable()}`,
+lich:()=>`<h2>Lịch hẹn</h2><div class="bar"><button class="btn p" onclick="toast('Mở form tạo lịch…')">+ Tạo lịch</button><input placeholder="Tìm khách / SĐT"></div>
+<div class="grid"><div class="h"></div><div class="h">Lan</div><div class="h">Mai</div><div class="h">Hương</div>
+${["09:00","10:30","13:00","15:00"].map(h=>`<div class="h">${h}</div>`+["Lan","Mai","Hương"].map(n=>{const a=appts.find(x=>x.t==h&&x.nv==n);return `<div>${a?`<div class="ev" style="border:0">${a.kh}<br><small>${a.dv}</small></div>`:""}</div>`}).join("")).join("")}</div>`,
+kh:()=>`<h2>Khách hàng</h2>${tbl(["Tên","SĐT","Hạng","Liệu trình còn","Lần cuối"],[["Nguyễn Thu Hà","09xx 123 456","Vàng","Da 4/10 buổi","28/11"],["Trần Bích Ngọc","09xx 222 333","Bạc","—","20/11"],["Lê Phương Anh","09xx 777 888","Mới","—","—"]])}`,
+dv:()=>`<h2>Dịch vụ</h2><div class="bar"><button class="btn p" onclick="toast('Thêm dịch vụ')">+ Thêm dịch vụ</button></div>${tbl(["Dịch vụ","Nhóm","Thời lượng","Giá","Hoa hồng","Định mức SP"],[["Chăm sóc da cơ bản","Da","60'","450.000","12%","Serum 3ml, mặt nạ 1"],["Massage body đá nóng","Massage","90'","750.000","10%","Dầu 15ml"],["Nail gel","Nail","60'","300.000","15%","Sơn gel 1"],["Gội đầu dưỡng sinh","Gội","45'","250.000","10%","Dầu gội 10ml"]])}`,
+sp:()=>`<h2>Sản phẩm & kho</h2><div class="bar"><button class="btn p" onclick="toast('Nhập kho')">+ Nhập kho</button></div>${tbl(["Mã","Sản phẩm","Giá bán","Tồn","Hạn dùng","Trạng thái"],[["SR01","Serum Vitamin C","520.000","3","03/2027",'<span class="pill warn">Sắp hết</span>'],["MN02","Mặt nạ collagen","90.000","40","12/2027",'<span class="pill ok">Ổn</span>'],["DM03","Dầu massage lavender","380.000","2","01/2027",'<span class="pill warn">Sắp hết</span>'],["KC04","Kem chống nắng","310.000","12","06/2026",'<span class="pill bad">Hết hạn</span>']])}`,
+nv:()=>`<h2>Nhân viên</h2><div class="bar"><button class="btn p" onclick="toast('Thêm nhân viên')">+ Thêm</button></div>${tbl(["Tên","Vai trò","Hoa hồng","Lịch hôm nay","Doanh số tháng"],staff.map((s,i)=>[s[0],s[1],s[2],appts.filter(a=>a.nv==s[0]).length,["18.4tr","14.2tr","9.8tr","—"][i]]))}`,
+dh:()=>`<h2>Đơn hàng / POS</h2>${tbl(["Đơn","Khách","Dòng","Làm / Bán bởi","Tổng","TT"],[["#1042","Trần Bích Ngọc","Massage đá nóng","Mai / —","750.000",'<span class="pill ok">Đã thanh toán</span>'],["#1042","","Dầu lavender x1","— / Mai","380.000",'<span class="pill ok">Đã thanh toán</span>'],["#1043","Nguyễn Thu Hà","Serum Vitamin C x1","— / Lan","520.000",'<span class="pill warn">Chưa TT</span>']])}`,
+hh:()=>`<h2>Hoa hồng tháng 12</h2>${tbl(["Nhân viên","Dịch vụ","Bán SP","Tip","Tổng hoa hồng"],[["Lan","2.150.000","310.000","200.000","2.660.000"],["Mai","1.420.000","180.000","150.000","1.750.000"],["Hương","1.470.000","0","100.000","1.570.000"]])}`
+};
+const menu=[["dash","Tổng quan"],["lich","Lịch hẹn"],["kh","Khách hàng"],["dh","Đơn hàng / POS"],["#","Danh mục"],["dv","Dịch vụ"],["sp","Sản phẩm & kho"],["nv","Nhân viên"],["hh","Hoa hồng"]];
+function tbl(h,r){return `<table><tr>${h.map(x=>`<th>${x}</th>`).join("")}</tr>${r.map(x=>`<tr>${x.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table>`}
+function apptTable(){return `<table><tr><th>Giờ</th><th>Khách</th><th>Dịch vụ</th><th>KTV</th><th>Phòng</th><th>Trạng thái</th></tr>${appts.map(a=>`<tr><td>${a.t}</td><td>${a.kh}</td><td>${a.dv}</td><td>${a.nv}</td><td>${a.room}</td><td><span class="pill ${cls(a.st)}">${a.st}</span></td></tr>`).join("")}</table>`}
+let cur="dash";
+function go(p){cur=p;render()}
+function render(){document.getElementById("nav").innerHTML=menu.map(m=>m[0]=="#"?`<small>${m[1]}</small>`:`<a class="${m[0]==cur?"on":""}" onclick="go('${m[0]}')">${m[1]}</a>`).join("");document.getElementById("main").innerHTML=pages[cur]();phones()}
+function me(){return "Lan"}
+function phones(){
+ const mine=appts.filter(a=>a.nv==me());
+ document.getElementById("p1").innerHTML=`<div class="top"><small>Xin chào</small><br><b>KTV Lan</b></div><div class="pc"><b>Lịch của tôi hôm nay</b><br><br>${mine.map(a=>`<div class="job"><div class="row"><b>${a.t} · ${a.room}</b><span class="pill ${cls(a.st)}">${a.st}</span></div>${a.kh}<br><small style="color:var(--mut)">${a.dv}</small><div style="margin-top:8px">${a.st=="Mới"?`<button class="btn p" onclick="setSt(${a.id},'Đã xác nhận')">✔ Xác nhận</button> <button class="btn d" onclick="setSt(${a.id},'Từ chối')">Từ chối</button>`:a.st=="Đã xác nhận"?`<button class="btn p" onclick="setSt(${a.id},'Đang làm')">▶ Bắt đầu</button>`:a.st=="Đang làm"?`<button class="btn p" onclick="setSt(${a.id},'Hoàn tất')">✔ Hoàn tất</button>`:""}</div></div>`).join("")}</div><div class="tabs"><span>📅 Lịch</span><span>👤 Khách</span><span>💰 Hoa hồng</span><span>⚙ Tôi</span></div>`;
+ document.getElementById("p2").innerHTML=`<div class="top"><small>Hồ sơ khách</small><br><b>Nguyễn Thu Hà</b></div><div class="pc"><span class="pill warn">⚠ Dị ứng: hương liệu mạnh</span><p><b>Da:</b> hỗn hợp, nhạy cảm<br><b>Lần trước (28/11):</b> Chăm sóc da cơ bản · Lan<br><b>Liệu trình:</b> Da 4/10 buổi</p><b>Buổi hôm nay</b><div class="job">Chăm sóc da cơ bản (60')<br><small>09:00 · P1</small></div><b>Bán thêm</b><div class="job row" style="display:flex;justify-content:space-between">Serum Vitamin C<button class="btn" onclick="toast('Đã thêm vào đơn — hoa hồng bán SP cho Lan')">+ Thêm</button></div><button class="btn p" style="width:100%" onclick="toast('Đã chụp ảnh trước/sau')">📷 Ảnh trước / sau</button></div>`}
+function setSt(id,s){appts.find(a=>a.id==id).st=s;render();toast("Đã cập nhật → PC thấy: "+s)}
+function toast(t){const e=document.getElementById("toast");e.textContent=t;e.style.display="block";clearTimeout(window._t);window._t=setTimeout(()=>e.style.display="none",2200)}
+function mode(m){document.getElementById("pc").classList.toggle("hide",m!="pc");document.getElementById("ph").classList.toggle("hide",m!="ph");bPC.classList.toggle("on",m=="pc");bPh.classList.toggle("on",m=="ph")}
+render();
+</script></body></html>
