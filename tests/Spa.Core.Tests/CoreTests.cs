@@ -106,3 +106,18 @@ public class CoreTests
         Assert.Throws<ArgumentException>(() => cat.SetRecipe(sv, new[] { (p, 0.0) }));
     }
 }
+
+public class SessionTests
+{
+    [Fact] public void PhienDangNhap_HetHanVaThuHoi()
+    {
+        using var db = SpaDb.InMemory(); var t = new DateTime(2026, 12, 3); db.Now = () => t;
+        var st = new StaffService(db); var ss = new SessionService(db, st);
+        var id = st.Add("Lan", "KTV"); var tok = ss.Create(id);
+        Assert.Equal("Lan", ss.Resolve(tok)!.Name); Assert.Null(ss.Resolve("sai")); Assert.Null(ss.Resolve(null));
+        Assert.DoesNotContain(tok, db.Query("SELECT token_hash FROM sessions", r => r.GetString(0))); // không lưu token thô
+        t = t.AddDays(31); Assert.Null(ss.Resolve(tok));
+        t = new DateTime(2026, 12, 3); var t2 = ss.Create(id); ss.Revoke(t2); Assert.Null(ss.Resolve(t2));
+        var t3 = ss.Create(id); st.SetActive(id, false); Assert.Null(ss.Resolve(t3));
+    }
+}

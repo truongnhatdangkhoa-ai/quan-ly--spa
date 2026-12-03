@@ -103,4 +103,6 @@
 ## 9. Tiến độ
 - [x] Giai đoạn 0: đề xuất + mockup
 - [x] Giai đoạn 1 (phần 1): `Spa.Core` + SQLite — schema có `branch_id`, nhân viên (đăng nhập PBKDF2), dịch vụ + định mức, sản phẩm + kho FEFO, khách hàng + nhắc sinh nhật, thẻ thành viên theo cấp (11 test đạt). Chạy: `dotnet test tests/Spa.Core.Tests`.
-- [ ] Giai đoạn 2: đặt lịch, trạng thái, POS/đơn hàng, hoa hồng
+- [x] Giai đoạn 2: đặt lịch chống trùng (KTV + phòng, có thời gian dọn), luồng xác nhận KTV, POS/đơn hàng, hoa hồng nhiều kiểu (22 test đạt)
+- [x] Giai đoạn 3: `Spa.Server` (API + đăng nhập/phân quyền) + web điện thoại PWA — xem `docs/TRIEN-KHAI.md`
+- [ ] Tiếp theo: màn hình quản lý danh mục trên web, Web Push thật, app PC Avalonia, báo cáo, liệu trình/thẻ trả trước

@@ -11,6 +11,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{CC45A672
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Spa.Core.Tests", "tests\Spa.Core.Tests\Spa.Core.Tests.csproj", "{FDFB178C-2D15-4414-A47F-35792516BD22}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Spa.Server", "src\Spa.Server\Spa.Server.csproj", "{EE7BC729-4780-496D-A4D7-0C33D0130921}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -28,9 +30,14 @@ Global
 		{FDFB178C-2D15-4414-A47F-35792516BD22}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{FDFB178C-2D15-4414-A47F-35792516BD22}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{FDFB178C-2D15-4414-A47F-35792516BD22}.Release|Any CPU.Build.0 = Release|Any CPU
+		{EE7BC729-4780-496D-A4D7-0C33D0130921}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{EE7BC729-4780-496D-A4D7-0C33D0130921}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{EE7BC729-4780-496D-A4D7-0C33D0130921}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{EE7BC729-4780-496D-A4D7-0C33D0130921}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{19448ACE-D346-4942-AF83-9137488F6B72} = {E4887500-ECF6-46D4-8BB8-469346925785}
 		{FDFB178C-2D15-4414-A47F-35792516BD22} = {CC45A672-C19E-47EA-9C5C-46D6E633A52E}
+		{EE7BC729-4780-496D-A4D7-0C33D0130921} = {E4887500-ECF6-46D4-8BB8-469346925785}
 	EndGlobalSection
 EndGlobal

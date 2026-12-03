@@ -77,5 +77,10 @@ public static class Schema
           amount INTEGER NOT NULL, rule_id INTEGER, period TEXT NOT NULL, note TEXT NOT NULL DEFAULT '');
         CREATE INDEX ix_comm_period ON commissions(period,staff_id);
         """,
+
+        // 3: phiên đăng nhập (lưu băm SHA-256 của token)
+        """
+        CREATE TABLE sessions(token_hash TEXT PRIMARY KEY, staff_id INTEGER NOT NULL REFERENCES staff(id), created_at TEXT NOT NULL, expires_at TEXT NOT NULL);
+        """,
     };
 }
