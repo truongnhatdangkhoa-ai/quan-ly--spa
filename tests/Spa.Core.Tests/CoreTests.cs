@@ -10,7 +10,7 @@ public class CoreTests
         using var db = NewDb();
         Assert.Equal(1, db.Scalar<long>("SELECT COUNT(*) FROM branches"));
         Assert.Equal(new[] { "Thành viên", "Bạc", "Vàng", "Kim cương" }, new MembershipService(db).Tiers().Select(t => t.Name));
-        Assert.Equal(1, db.Scalar<long>("PRAGMA user_version"));
+        Assert.Equal(Schema.Steps.Length, db.Scalar<long>("PRAGMA user_version"));
     }
 
     [Fact] public void Staff_LoginVaVaiTro()

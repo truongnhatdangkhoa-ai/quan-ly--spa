@@ -46,5 +46,36 @@ public static class Schema
           year INTEGER NOT NULL, staff_id INTEGER REFERENCES staff(id), at TEXT NOT NULL, note TEXT NOT NULL DEFAULT '');
         CREATE UNIQUE INDEX ux_contact_birthday ON contact_log(customer_id,kind,year) WHERE kind='SinhNhat';
         """,
+        // 2: phòng, lịch hẹn, đơn hàng, hoa hồng
+        """
+        CREATE TABLE rooms(id INTEGER PRIMARY KEY, branch_id INTEGER NOT NULL DEFAULT 1, name TEXT NOT NULL UNIQUE, active INTEGER NOT NULL DEFAULT 1);
+        CREATE TABLE appointments(id INTEGER PRIMARY KEY, branch_id INTEGER NOT NULL DEFAULT 1, customer_id INTEGER NOT NULL REFERENCES customers(id),
+          room_id INTEGER REFERENCES rooms(id), start_at TEXT NOT NULL, end_at TEXT NOT NULL, occ_end TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'Moi', -- Moi|XacNhan|TuChoi|KhachDen|DangLam|HoanTat|Huy|KhongDen
+          source TEXT NOT NULL DEFAULT 'QuayLeTan', note TEXT NOT NULL DEFAULT '', created_by INTEGER REFERENCES staff(id), created_at TEXT NOT NULL);
+        CREATE INDEX ix_appt_start ON appointments(start_at);
+        CREATE TABLE appointment_items(id INTEGER PRIMARY KEY, appointment_id INTEGER NOT NULL REFERENCES appointments(id), service_id INTEGER NOT NULL REFERENCES services(id),
+          staff_id INTEGER NOT NULL REFERENCES staff(id), start_at TEXT NOT NULL, end_at TEXT NOT NULL, occ_end TEXT NOT NULL, price INTEGER NOT NULL,
+          status TEXT NOT NULL DEFAULT 'Moi', -- Moi|XacNhan|TuChoi
+          reject_reason TEXT NOT NULL DEFAULT '');
+        CREATE INDEX ix_item_staff ON appointment_items(staff_id,start_at);
+
+        CREATE TABLE orders(id INTEGER PRIMARY KEY, branch_id INTEGER NOT NULL DEFAULT 1, customer_id INTEGER REFERENCES customers(id), appointment_id INTEGER UNIQUE REFERENCES appointments(id),
+          status TEXT NOT NULL DEFAULT 'Open', -- Open|Paid
+          created_at TEXT NOT NULL, paid_at TEXT, method TEXT, subtotal INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL DEFAULT 0, tip INTEGER NOT NULL DEFAULT 0, tip_staff_id INTEGER REFERENCES staff(id));
+        CREATE TABLE order_lines(id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id), kind TEXT NOT NULL, -- Service|Product
+          ref_id INTEGER NOT NULL, name TEXT NOT NULL, qty REAL NOT NULL DEFAULT 1, unit_price INTEGER NOT NULL, amount INTEGER NOT NULL DEFAULT 0, seller_staff_id INTEGER REFERENCES staff(id));
+        CREATE TABLE order_line_workers(line_id INTEGER NOT NULL REFERENCES order_lines(id), staff_id INTEGER NOT NULL REFERENCES staff(id), share_pct REAL NOT NULL DEFAULT 100, PRIMARY KEY(line_id,staff_id));
+
+        CREATE TABLE commission_rules(id INTEGER PRIMARY KEY, branch_id INTEGER NOT NULL DEFAULT 1, name TEXT NOT NULL DEFAULT '',
+          scope TEXT NOT NULL, scope_id INTEGER, -- Default|Item|Staff
+          line_kind TEXT NOT NULL, role TEXT NOT NULL, -- Service|Product ; Worker|Seller
+          kind TEXT NOT NULL, params TEXT NOT NULL, -- Percent|Fixed|ProfitPercent|Tiered|TourBonus
+          active INTEGER NOT NULL DEFAULT 1);
+        CREATE TABLE commissions(id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id), line_id INTEGER REFERENCES order_lines(id),
+          staff_id INTEGER NOT NULL REFERENCES staff(id), kind TEXT NOT NULL, -- Worker|Seller|Bonus|Tip
+          amount INTEGER NOT NULL, rule_id INTEGER, period TEXT NOT NULL, note TEXT NOT NULL DEFAULT '');
+        CREATE INDEX ix_comm_period ON commissions(period,staff_id);
+        """,
     };
 }
