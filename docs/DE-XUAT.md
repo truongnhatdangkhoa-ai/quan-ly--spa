@@ -99,3 +99,8 @@
 3. **Nhắc lịch/sinh nhật**: nhắc trong app (PC + Web Push), nhân viên chủ động liên hệ khách; không gửi Zalo/SMS tự động.
 4. **Hoa hồng**: nhiều kiểu tính (xem mục 3.2).
 5. **Điện thoại**: ứng dụng web PWA, không cần cài, không cần lên App Store / CH Play.
+
+## 9. Tiến độ
+- [x] Giai đoạn 0: đề xuất + mockup
+- [x] Giai đoạn 1 (phần 1): `Spa.Core` + SQLite — schema có `branch_id`, nhân viên (đăng nhập PBKDF2), dịch vụ + định mức, sản phẩm + kho FEFO, khách hàng + nhắc sinh nhật, thẻ thành viên theo cấp (11 test đạt). Chạy: `dotnet test tests/Spa.Core.Tests`.
+- [ ] Giai đoạn 2: đặt lịch, trạng thái, POS/đơn hàng, hoa hồng
