@@ -28,6 +28,16 @@
 
 ### 3.2 Nghiệp vụ
 - **Khách hàng (CRM)**: SĐT, ngày sinh, tình trạng da/dị ứng/ghi chú, lịch sử dịch vụ, ảnh trước–sau, hạng thành viên, điểm tích lũy.
+- **Thẻ thành viên theo cấp độ**: mỗi khách có số thẻ/QR; cấp độ cấu hình được (mẫu: Thành viên → Bạc → Vàng → Kim cương) theo chi tiêu 12 tháng.
+
+  | Cấp | Chi tiêu từ | Giảm dịch vụ | Giảm sản phẩm | Tích điểm | Quyền lợi |
+  |---|---|---|---|---|---|
+  | Thành viên | 0 | 0% | 0% | 1% | Quà sinh nhật |
+  | Bạc | 3tr | 5% | 3% | 2% | Voucher 100k/quý |
+  | Vàng | 10tr | 10% | 5% | 3% | Ưu tiên đặt lịch |
+  | Kim cương | 30tr | 15% | 8% | 5% | Phòng VIP + quà |
+
+  Tự nâng/hạ hạng, đổi điểm lấy dịch vụ/voucher, POS tự áp ưu đãi theo cấp, điện thoại KTV thấy cấp của khách. (Các con số là mẫu, chỉnh được ở backend.)
 - **Đặt lịch**: lịch theo ngày/tuần, theo nhân viên & phòng, chống trùng giờ, nhiều dịch vụ trong 1 lịch, nguồn đặt (gọi, Zalo, web, tại quầy), nhắc lịch qua Zalo/SMS.
 - **Luồng trạng thái lịch**: `Mới → Đã giao KTV → KTV xác nhận / từ chối → Khách đến → Đang làm → Hoàn tất → Thanh toán` (+ Hủy / Không đến).
 - **Đơn hàng / POS**: bán dịch vụ + sản phẩm cùng hóa đơn, ghi **nhân viên tư vấn bán** từng dòng, giảm giá, voucher, trừ thẻ/liệu trình, thanh toán tiền mặt/CK/thẻ/QR, in phiếu.
@@ -60,7 +70,7 @@
 13. Hóa đơn điện tử / xuất VAT (giai đoạn sau), đa chi nhánh (giai đoạn sau).
 
 ## 6. Mô hình dữ liệu SQLite (rút gọn)
-`customers`, `staff`, `services`, `service_categories`, `service_products` (định mức), `products`, `product_batches`, `stock_moves`, `rooms`,
+`membership_tiers`, `member_cards`, `point_ledger`, `customers`, `staff`, `services`, `service_categories`, `service_products` (định mức), `products`, `product_batches`, `stock_moves`, `rooms`,
 `appointments`, `appointment_items` (dịch vụ + KTV), `orders`, `order_lines` (loại dòng, nhân viên làm, nhân viên bán), `payments`,
 `packages`, `customer_packages`, `vouchers`, `commissions`, `shifts`, `reviews`, `audit_log`, `sync_queue`.
 
