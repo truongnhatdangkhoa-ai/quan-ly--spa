@@ -7,12 +7,12 @@ public class BookingTests
     {
         public SpaDb Db = SpaDb.InMemory(); public DateTime T = new(2026, 12, 3, 8, 0, 0);
         public StaffService Staff; public CatalogService Cat; public InventoryService Inv; public CustomerService Cus; public MembershipService Mem;
-        public AppointmentService Appt; public CommissionService Com; public OrderService Ord;
+        public PackageService Pkg; public AppointmentService Appt; public CommissionService Com; public OrderService Ord;
         public long Lan, Mai, Da, Massage, Ha, Room1;
         public Env()
         {
             Db.Now = () => T;
-            Staff = new(Db); Cat = new(Db); Inv = new(Db); Cus = new(Db); Mem = new(Db); Appt = new(Db); Com = new(Db); Ord = new(Db, Cat, Inv, Mem, Com);
+            Staff = new(Db); Cat = new(Db); Inv = new(Db); Cus = new(Db); Mem = new(Db); Appt = new(Db); Com = new(Db); Pkg = new(Db); Ord = new(Db, Cat, Inv, Mem, Com, Pkg);
             Lan = Staff.Add("Lan", "KTV"); Mai = Staff.Add("Mai", "KTV");
             Da = Cat.AddService("Chăm sóc da", 450000, 60, bufferMinutes: 10); Massage = Cat.AddService("Massage", 750000, 90);
             Staff.SetServices(Lan, new[] { Da, Massage }); Staff.SetServices(Mai, new[] { Massage });
@@ -137,5 +137,50 @@ public class BookingTests
         var e = new Env(); e.Mem.IssueCard(e.Ha); var p = e.Inv.AddProduct("T", "Thẻ quà", 3_100_000); e.Inv.Receive(p, 1);
         var o = e.Ord.CreateWalkIn(e.Ha); e.Ord.AddProductLine(o, p, 1, null); e.Ord.Pay(o, "TienMat");
         Assert.Equal("Bạc", e.Mem.TierOf(e.Ha)!.Name);
+    }
+
+    [Fact] public void LieuTrinh_BanDungHetBuoiVaHoaHong()
+    {
+        var e = new Env(); e.Com.AddRule("Percent", """{"pct":10}"""); e.Com.AddRule("Percent", """{"pct":5}""", "Package", "Seller");
+        var pk = e.Pkg.Add("Da 3 buổi", e.Da, 3, 1_200_000, 90);
+        var o = e.Ord.CreateWalkIn(e.Ha); e.Ord.AddPackageLine(o, pk, e.Mai);
+        Assert.Throws<InvalidOperationException>(() => e.Ord.AddPackageLine(e.Ord.CreateWalkIn(), pk, null)); // không khách
+        Assert.Empty(e.Pkg.ForCustomer(e.Ha)); e.Ord.Pay(o, "TienMat");               // chưa trả tiền thì chưa có buổi
+        var cp = e.Pkg.ForCustomer(e.Ha)[0]; Assert.Equal(3, cp.Remaining);
+        Assert.Equal(60000, e.Com.ForStaff(e.Mai, "2026-12")!.Seller);                // 5% × 1.2tr
+        for (var i = 0; i < 3; i++)
+        {
+            var o2 = e.Ord.CreateWalkIn(e.Ha); var l = e.Ord.AddServiceLine(o2, e.Da, new[] { (e.Lan, 100.0) }); e.Ord.UsePackage(l, cp.Id);
+            var r = e.Ord.Pay(o2, "TienMat"); Assert.Equal(0, r.Total);
+        }
+        Assert.Equal(0, e.Pkg.ForCustomer(e.Ha)[0].Remaining); Assert.Equal(135000, e.Com.ForStaff(e.Lan, "2026-12")!.Worker); // 3 × 10% × 450k dù trả bằng gói
+        var o3 = e.Ord.CreateWalkIn(e.Ha); var l3 = e.Ord.AddServiceLine(o3, e.Da, new[] { (e.Lan, 100.0) });
+        Assert.Throws<InvalidOperationException>(() => e.Ord.UsePackage(l3, cp.Id));  // hết buổi
+        Assert.Equal(1_200_000, e.Ord.Revenue(At(0)));                                // doanh thu ghi lúc bán gói
+    }
+
+    [Fact] public void LieuTrinh_SaiDichVuSaiKhachHetHan()
+    {
+        var e = new Env(); var pk = e.Pkg.Add("Da", e.Da, 2, 500000, 30); var o = e.Ord.CreateWalkIn(e.Ha); e.Ord.AddPackageLine(o, pk, null); e.Ord.Pay(o, "TienMat");
+        var cp = e.Pkg.ForCustomer(e.Ha)[0];
+        var ob = e.Ord.CreateWalkIn(e.Ha); var lm = e.Ord.AddServiceLine(ob, e.Massage, new[] { (e.Mai, 100.0) });
+        Assert.Throws<InvalidOperationException>(() => e.Ord.UsePackage(lm, cp.Id)); // sai dịch vụ
+        var other = e.Cus.Add("Khác", "0999"); var oc = e.Ord.CreateWalkIn(other); var lc = e.Ord.AddServiceLine(oc, e.Da, new[] { (e.Lan, 100.0) });
+        Assert.Throws<InvalidOperationException>(() => e.Ord.UsePackage(lc, cp.Id)); // sai khách
+        e.T = e.T.AddDays(31); Assert.Empty(e.Pkg.ForCustomer(e.Ha, true));          // hết hạn
+    }
+
+    [Fact] public void BaoCao_TongHopTheoNgayDichVuNhanVien()
+    {
+        var e = new Env(); e.Com.AddRule("Percent", """{"pct":10}"""); var sp = e.Inv.AddProduct("S", "Serum", 520000, cost: 300000); e.Inv.Receive(sp, 3);
+        var a1 = Done(e, At(9), e.Da, e.Lan); var o = e.Ord.CreateFromAppointment(e.Appt, a1); e.Ord.AddProductLine(o, sp, 1, e.Lan); e.Ord.Pay(o, "TienMat");
+        var a2 = Done(e, At(11), e.Massage, e.Mai); Pay(e, a2, out _);
+        var rp = new ReportService(e.Db); var d = At(0);
+        var s = rp.Summarize(d, d);
+        Assert.Equal(450000 + 520000 + 750000, s.Revenue); Assert.Equal(2, s.Orders); Assert.Equal(300000, s.ProductCost);
+        Assert.Equal(45000 + 75000, s.Commission); Assert.Equal(s.Revenue - 300000 - 120000, s.Profit); Assert.Equal(2, s.Done);
+        Assert.Equal("Massage", rp.ByService(d, d)[0].Name); Assert.Single(rp.ByProduct(d, d)); Assert.Equal(1_720_000, rp.Daily(d.AddDays(-1), d)[1].Amount);
+        Assert.Equal("Lan", rp.ByStaff(d, d).First(x => x.Name == "Lan").Name); Assert.Equal(970000, rp.ByStaff(d, d).First(x => x.Name == "Lan").Amount);
+        Assert.Equal("Hà", rp.TopCustomers(d, d)[0].Name);
     }
 }

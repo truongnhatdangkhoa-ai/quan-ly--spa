@@ -18,7 +18,7 @@ public sealed class CommissionService(SpaDb db)
         if (!Kinds.Contains(kind)) throw new ArgumentException("Kiểu hoa hồng không hợp lệ");
         if (scope is not ("Default" or "Item" or "Staff")) throw new ArgumentException("Phạm vi không hợp lệ");
         if (scope != "Default" && scopeId is null) throw new ArgumentException("Thiếu đối tượng áp dụng");
-        if (lineKind is not ("Service" or "Product") || role is not ("Worker" or "Seller")) throw new ArgumentException("Loại dòng / vai trò không hợp lệ");
+        if (lineKind is not ("Service" or "Product" or "Package") || role is not ("Worker" or "Seller")) throw new ArgumentException("Loại dòng / vai trò không hợp lệ");
         try { using (JsonDocument.Parse(paramsJson)) { } } catch (JsonException) { throw new ArgumentException("Tham số hoa hồng không phải JSON hợp lệ"); }
         return db.Insert("INSERT INTO commission_rules(name,scope,scope_id,line_kind,role,kind,params) VALUES($1,$2,$3,$4,$5,$6,$7)", name, scope, scopeId, lineKind, role, kind, paramsJson);
     }
@@ -32,10 +32,10 @@ public sealed class CommissionService(SpaDb db)
     }
 
     long MonthSales(long staffId, string period, string role) => (long)Math.Floor(role == "Worker"
-        ? db.Scalar<double>("SELECT COALESCE(SUM(l.amount*w.share_pct/100.0),0) FROM order_line_workers w JOIN order_lines l ON l.id=w.line_id JOIN orders o ON o.id=l.order_id WHERE w.staff_id=$1 AND o.status='Paid' AND substr(o.paid_at,1,7)=$2", staffId, period)
+        ? db.Scalar<double>("SELECT COALESCE(SUM(COALESCE(l.comm_base,l.amount)*w.share_pct/100.0),0) FROM order_line_workers w JOIN order_lines l ON l.id=w.line_id JOIN orders o ON o.id=l.order_id WHERE w.staff_id=$1 AND o.status='Paid' AND substr(o.paid_at,1,7)=$2", staffId, period)
         : db.Scalar<double>("SELECT COALESCE(SUM(l.amount),0) FROM order_lines l JOIN orders o ON o.id=l.order_id WHERE l.seller_staff_id=$1 AND o.status='Paid' AND substr(o.paid_at,1,7)=$2", staffId, period));
 
-    double UnitCost(string kind, long refId) => kind == "Product"
+    double UnitCost(string kind, long refId) => kind == "Package" ? 0 : kind == "Product"
         ? db.Scalar<double>("SELECT cost FROM products WHERE id=$1", refId)
         : db.Scalar<double>("SELECT COALESCE(SUM(sp.qty*p.cost),0) FROM service_products sp JOIN products p ON p.id=sp.product_id WHERE sp.service_id=$1", refId);
 
@@ -65,7 +65,7 @@ public sealed class CommissionService(SpaDb db)
         {
             db.Exec("DELETE FROM commissions WHERE order_id=$1", orderId);
             long total = 0;
-            var lines = db.Query("SELECT id,kind,ref_id,qty,amount,seller_staff_id FROM order_lines WHERE order_id=$1", r => (Id: r.GetInt64(0), Kind: r.GetString(1), Ref: r.GetInt64(2), Qty: r.GetDouble(3), Amt: r.GetInt64(4), Seller: r.IsDBNull(5) ? (long?)null : r.GetInt64(5)), orderId);
+            var lines = db.Query("SELECT id,kind,ref_id,qty,COALESCE(comm_base,amount),seller_staff_id FROM order_lines WHERE order_id=$1", r => (Id: r.GetInt64(0), Kind: r.GetString(1), Ref: r.GetInt64(2), Qty: r.GetDouble(3), Amt: r.GetInt64(4), Seller: r.IsDBNull(5) ? (long?)null : r.GetInt64(5)), orderId);
             var workersInOrder = new HashSet<long>();
             foreach (var l in lines)
             {

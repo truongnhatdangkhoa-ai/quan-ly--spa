@@ -7,6 +7,11 @@ public sealed class MembershipService(SpaDb db)
     const string Sel = "SELECT id,name,min_spend,service_discount_pct,product_discount_pct,point_rate_pct,perks,color FROM membership_tiers";
 
     public List<Tier> Tiers() => db.Query(Sel + " ORDER BY min_spend", Map);
+    public void UpdateTier(long id, long minSpend, double serviceDiscountPct, double productDiscountPct, double pointRatePct, string perks)
+    {
+        if (serviceDiscountPct is < 0 or > 100 || productDiscountPct is < 0 or > 100 || pointRatePct < 0 || minSpend < 0) throw new ArgumentException("Giá trị cấp thẻ không hợp lệ");
+        db.Exec("UPDATE membership_tiers SET min_spend=$2,service_discount_pct=$3,product_discount_pct=$4,point_rate_pct=$5,perks=$6 WHERE id=$1", id, minSpend, serviceDiscountPct, productDiscountPct, pointRatePct, perks);
+    }
     public Tier TierForSpend(long spend12m) => Tiers().Last(t => t.MinSpend <= spend12m);
     public Tier? NextTier(long spend12m) => Tiers().FirstOrDefault(t => t.MinSpend > spend12m);
 

@@ -16,6 +16,12 @@ public sealed class StaffService(SpaDb db)
     }
     public Staff? Get(long id) => db.Query(Sel + " WHERE id=$1", Map, id).FirstOrDefault();
     public List<Staff> List(bool onlyActive = true) => db.Query(Sel + (onlyActive ? " WHERE active=1" : "") + " ORDER BY name", Map);
+    public void Update(long id, string name, string role, string phone, int baseSalary)
+    {
+        if (string.IsNullOrWhiteSpace(name) || !Roles.Contains(role)) throw new ArgumentException("Thông tin nhân viên không hợp lệ");
+        db.Exec("UPDATE staff SET name=$2,role=$3,phone=$4,base_salary=$5 WHERE id=$1", id, name.Trim(), role, phone.Trim(), baseSalary);
+    }
+    public List<long> ServiceIds(long staffId) => db.Query("SELECT service_id FROM staff_services WHERE staff_id=$1", r => r.GetInt64(0), staffId);
     public void SetActive(long id, bool active) => db.Exec("UPDATE staff SET active=$2 WHERE id=$1", id, active ? 1 : 0);
     public void SetServices(long staffId, IEnumerable<long> serviceIds)
     {

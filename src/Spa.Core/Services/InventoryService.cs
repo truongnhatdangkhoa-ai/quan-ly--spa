@@ -11,6 +11,8 @@ public sealed class InventoryService(SpaDb db)
         if (kind is not ("BanLe" or "TieuHao")) throw new ArgumentException("Loại sản phẩm không hợp lệ");
         return db.Insert("INSERT INTO products(code,name,price,cost,kind,unit,min_stock) VALUES($1,$2,$3,$4,$5,$6,$7)", code.Trim(), name.Trim(), price, cost, kind, unit, minStock);
     }
+    public void Update(long id, string name, int price, int cost, double minStock, bool active) =>
+        db.Exec("UPDATE products SET name=$2,price=$3,cost=$4,min_stock=$5,active=$6 WHERE id=$1", id, name.Trim(), price, cost, minStock, active ? 1 : 0);
     public Product? Get(long id) => db.Query(Sel + " WHERE p.id=$1", Map, id).FirstOrDefault();
     public List<Product> List() => db.Query(Sel + " WHERE p.active=1 ORDER BY p.name", Map);
     public List<Product> LowStock() => List().Where(p => p.Stock <= p.MinStock).ToList();

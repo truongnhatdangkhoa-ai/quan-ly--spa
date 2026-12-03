@@ -82,5 +82,19 @@ public static class Schema
         """
         CREATE TABLE sessions(token_hash TEXT PRIMARY KEY, staff_id INTEGER NOT NULL REFERENCES staff(id), created_at TEXT NOT NULL, expires_at TEXT NOT NULL);
         """,
+
+        // 4: liệu trình / thẻ trả trước, nhật ký thao tác, cài đặt, đăng ký thông báo đẩy
+        """
+        CREATE TABLE packages(id INTEGER PRIMARY KEY, branch_id INTEGER NOT NULL DEFAULT 1, name TEXT NOT NULL, service_id INTEGER NOT NULL REFERENCES services(id),
+          sessions INTEGER NOT NULL, price INTEGER NOT NULL, valid_days INTEGER NOT NULL DEFAULT 365, active INTEGER NOT NULL DEFAULT 1);
+        CREATE TABLE customer_packages(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), package_id INTEGER NOT NULL REFERENCES packages(id),
+          service_id INTEGER NOT NULL, remaining INTEGER NOT NULL, expires_at TEXT NOT NULL, price_paid INTEGER NOT NULL, order_id INTEGER, created_at TEXT NOT NULL);
+        CREATE TABLE package_uses(id INTEGER PRIMARY KEY, customer_package_id INTEGER NOT NULL REFERENCES customer_packages(id), order_id INTEGER NOT NULL, at TEXT NOT NULL);
+        ALTER TABLE order_lines ADD COLUMN package_use_id INTEGER;
+        ALTER TABLE order_lines ADD COLUMN comm_base INTEGER;
+        CREATE TABLE audit_log(id INTEGER PRIMARY KEY, at TEXT NOT NULL, staff_id INTEGER, action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '');
+        CREATE TABLE kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE push_subs(endpoint TEXT PRIMARY KEY, staff_id INTEGER NOT NULL REFERENCES staff(id), p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_at TEXT NOT NULL);
+        """,
     };
 }

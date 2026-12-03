@@ -5,7 +5,7 @@ public record OrderLine(long Id, string Kind, long RefId, string Name, double Qt
 public record Order(long Id, long? CustomerId, long? AppointmentId, string Status, DateTime CreatedAt, long Subtotal, long Total, string? Method, long Tip, List<OrderLine> Lines);
 public record PayResult(long Total, int PointsEarned, long Commission, List<string> Warnings);
 
-public sealed class OrderService(SpaDb db, CatalogService catalog, InventoryService inventory, MembershipService membership, CommissionService commission)
+public sealed class OrderService(SpaDb db, CatalogService catalog, InventoryService inventory, MembershipService membership, CommissionService commission, PackageService packages)
 {
     const string F = "yyyy-MM-ddTHH:mm:ss";
     public static readonly string[] Methods = { "TienMat", "ChuyenKhoan", "The", "QR" };
@@ -37,6 +37,24 @@ public sealed class OrderService(SpaDb db, CatalogService catalog, InventoryServ
         foreach (var (s, pct) in w) db.Exec("INSERT INTO order_line_workers VALUES($1,$2,$3)", id, s, pct);
         return id;
     });
+    /// <summary>Bán liệu trình / thẻ trả trước (cần có khách). Thanh toán xong khách mới có buổi.</summary>
+    public long AddPackageLine(long orderId, long packageId, long? sellerStaffId)
+    {
+        RequireOpen(orderId);
+        if (db.Scalar<long?>("SELECT customer_id FROM orders WHERE id=$1", orderId) is null) throw new InvalidOperationException("Bán liệu trình cần chọn khách");
+        var p = packages.Get(packageId) ?? throw new KeyNotFoundException("Không có gói");
+        return db.Insert("INSERT INTO order_lines(order_id,kind,ref_id,name,qty,unit_price,seller_staff_id) VALUES($1,'Package',$2,$3,1,$4,$5)", orderId, packageId, p.Name, p.Price, sellerStaffId);
+    }
+    /// <summary>Trừ 1 buổi liệu trình cho dòng dịch vụ (trừ thật khi thanh toán; hoa hồng vẫn tính trên giá niêm yết).</summary>
+    public void UsePackage(long lineId, long customerPackageId)
+    {
+        var l = db.Query("SELECT order_id,kind,ref_id,unit_price FROM order_lines WHERE id=$1", r => (r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.GetInt32(3)), lineId).FirstOrDefault();
+        if (l == default) throw new KeyNotFoundException("Không có dòng"); RequireOpen(l.Item1);
+        if (l.Item2 != "Service") throw new InvalidOperationException("Chỉ dùng liệu trình cho dịch vụ");
+        var cust = db.Scalar<long?>("SELECT customer_id FROM orders WHERE id=$1", l.Item1);
+        packages.Validate(customerPackageId, cust, l.Item3);
+        db.Exec("UPDATE order_lines SET package_use_id=$2,comm_base=$3 WHERE id=$1", lineId, customerPackageId, l.Item4);
+    }
     public long AddProductLine(long orderId, long productId, double qty, long? sellerStaffId)
     {
         RequireOpen(orderId); if (qty <= 0) throw new ArgumentException("Số lượng phải > 0");
@@ -73,6 +91,16 @@ public sealed class OrderService(SpaDb db, CatalogService catalog, InventoryServ
             long sub = 0, total = 0;
             foreach (var l in o.Lines)
             {
+                if (l.Kind == "Package") { db.Exec("UPDATE order_lines SET amount=$2 WHERE id=$1", l.Id, l.UnitPrice); sub += l.UnitPrice; total += l.UnitPrice; continue; }
+                var puse = db.Scalar<long?>("SELECT package_use_id FROM order_lines WHERE id=$1", l.Id);
+                if (puse is { } cpid)
+                {
+                    packages.Consume(cpid, o.CustomerId, l.RefId, orderId);
+                    db.Exec("UPDATE order_lines SET amount=0 WHERE id=$1", l.Id); sub += l.UnitPrice;
+                    foreach (var (pid2, q2) in catalog.Recipe(l.RefId))
+                        try { inventory.Issue(pid2, q2, "DichVu", "DH" + orderId, actorStaffId); } catch (InvalidOperationException) { warns.Add($"Thiếu vật tư cho «{l.Name}» (sản phẩm #{pid2}) — kiểm kho"); }
+                    continue;
+                }
                 var gross = (long)Math.Floor(l.Qty * l.UnitPrice); var pct = l.Kind == "Service" ? tier?.ServiceDiscountPct ?? 0 : tier?.ProductDiscountPct ?? 0;
                 var net = (long)Math.Floor(gross * (1 - pct / 100)); sub += gross; total += net;
                 db.Exec("UPDATE order_lines SET amount=$2 WHERE id=$1", l.Id, net);
@@ -82,6 +110,7 @@ public sealed class OrderService(SpaDb db, CatalogService catalog, InventoryServ
                     catch (InvalidOperationException) { warns.Add($"Thiếu vật tư cho «{l.Name}» (sản phẩm #{pid}) — kiểm kho"); }
             }
             db.Exec("UPDATE orders SET status='Paid',paid_at=$2,method=$3,subtotal=$4,total=$5,tip=$6,tip_staff_id=$7 WHERE id=$1", orderId, db.Now().ToString(F), method, sub, total, tip, tipStaffId);
+            foreach (var l in o.Lines.Where(x => x.Kind == "Package")) packages.Issue(l.RefId, o.CustomerId!.Value, l.UnitPrice, orderId);
             var pts = 0;
             if (o.CustomerId is { } c)
             {
